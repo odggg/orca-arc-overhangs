@@ -1,4 +1,4 @@
-# Community fixes — unreleased (2026-11-30)
+# Community fixes — 0.4.9 (2026-11-30)
 
 Synthetic Bambu fan-state checks cover both aliases, Arc/Wave, every print order,
 and refined paths, with auxiliary/chamber channels retained separately. Browser

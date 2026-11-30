@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.9 - 2026-11-30
 
 - Keep Bambu part cooling consistent when G-code mixes `M106` and `M106 P1`.
 - Show material starting points even when a slice generates no Arcs.

@@ -1,5 +1,8 @@
-# Arc Overhang 0.4.8
+# Arc Overhang 0.4.9
 
-- Stop replaying unchanged nozzle temperatures when moving Arc and overhang paths.
-- Restore the correct nozzle temperature after `M109 R` commands.
-- Accept RepRapFirmware `G10` and `M568` temperature commands without treating them as retractions.
+- Keep Bambu part cooling consistent when G-code mixes `M106` and `M106 P1`.
+- Show material starting points even when a slice generates no Arcs.
+- Stop offering “Apply changes” after settings have already been saved; show when slicing is required.
+- Preserve Orca's original bridge paths if GEOS reports a zero scale factor.
+- Accept RRF tool queries such as `G10 P0`; include the command and line number for unsupported variants.
+- Give more specific reasons when a bridge does not qualify for Arcs.

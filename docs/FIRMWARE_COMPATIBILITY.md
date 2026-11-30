@@ -22,11 +22,11 @@ firmware-retraction flag. Coordinate offsets, expressions and unknown parameters
 remain unsupported. Temperature changes inside a bridge preserve the original
 bridge instead of discarding those commands.
 
-The unreleased November 30 changes also accept tool queries such as `G10 P0`
+The 0.4.9 changes also accept tool queries such as `G10 P0`
 without retracting. Unsupported variants identify their command and line number.
 The follow-up RRF report has no actual G10 line yet, so its cause remains open.
 
-## Bambu part-cooling aliases (unreleased)
+## Bambu part-cooling aliases (0.4.9)
 
 On streams with Bambu virtual-tool markers, unqualified `M106`/`M107` and P1
 share one recorded fan state. This prevents stale off commands being restored
