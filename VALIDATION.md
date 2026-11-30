@@ -1,3 +1,19 @@
+# Community fixes — unreleased (2026-11-30)
+
+Synthetic Bambu fan-state checks cover both aliases, Arc/Wave, every print order,
+and refined paths, with auxiliary/chamber channels retained separately. Browser
+checks cover saved settings against an older preview and the stale-slice state.
+Material suggestions are checked with no bridge fill and with rejected bridges.
+The zero-scale GEOS test injects the reported exception to verify unchanged
+bridge output; it does not reproduce the reporter's unavailable geometry.
+
+A 31 mm circular roof over centered 13 mm and 15 mm square bases generates
+anchored paths above 95% coverage with default settings. The reported failure
+on the larger base is not reproduced. Exact sliced geometry is still needed.
+RRF tool queries are covered; the unresolved RRF report needs its actual command.
+The Centauri freeze remains unconfirmed without the affected G-code/model.
+No native Orca or physical print check was performed for these changes.
+
 # Release validation — 0.4.0 (2026-11-13)
 
 111 Python tests, rendered browser checks, native configuration-bridge checks,

@@ -44,8 +44,8 @@ def emit_refined_arcs(arcs, before, after, cfg, printer, restore, pre, post, sup
     for line in pre:
         cmd, words = command(line)
         if cmd == 'M106':
-            channel = int(words.get('P', 0))
-            modal[f'fan:{channel}'] = line
+            channel = int(words.get('P', before.default_fan))
+            modal[f'fan:{channel}'] = f"M106 P{channel} S{words.get('S', 255):g}\n"
         update_motion_modal(modal, cmd, words)
     out = [MARKER + 'BEGIN\n', ';TYPE:Bridge\n', *pre]
     acceleration = modal.get('acceleration')
@@ -144,9 +144,10 @@ def preview_role(role):
     return 'other'
 
 
-def layer_contexts(lines, cancelled=lambda: False, wanted=None):
+def layer_contexts(lines, cancelled=lambda: False, wanted=None, features=None):
     """Exact final layer playback, sharing one copy across all regions on a layer."""
-    features = parse(lines, cancelled)
+    if features is None:
+        features = parse(lines, cancelled)
     generated, inside = set(), False
     for i, line in enumerate(lines):
         if line.strip() == MARKER+'BEGIN': inside = True
@@ -225,12 +226,33 @@ def profile_suggestions(lines, resolved, tool):
                 note='Starting points for a test print, not calibrated material profiles. Review before applying.')
 
 
-def enrich_preview(report, lines, cfg, resolved, cancelled):
+def empty_slice_preview(report, lines, cfg, resolved, cancelled, features):
+    """Material suggestions do not depend on successful Arc generation."""
+    report['preview'] = {'schema': 2, 'layers': [], 'limited': False, 'settings': dict(cfg)}
+    try:
+        enrich_preview(report, lines, cfg, resolved, cancelled, features)
+    except Cancelled:
+        raise
+    except Exception:
+        report['preview_error'] = 'Material starting points are unavailable for this slice.'
+
+
+def enrich_preview(report, lines, cfg, resolved, cancelled, features=None):
     preview = report['preview']
     wanted={r['layer'] for r in preview['layers']}
-    all_context = layer_contexts(lines, cancelled, wanted|{layer-1 for layer in wanted})
+    if features is None:
+        features = parse(lines, cancelled)
+    all_context = layer_contexts(lines, cancelled, wanted|{layer-1 for layer in wanted}, features) if wanted else {}
     preview['contexts'] = {}
+    tools = sorted({move.after.tool for feature in features if feature.layer >= 0
+                    for move in feature.moves if segment(move) is not None})
     suggestions = {}
+    for tool in tools:
+        if cancelled(): raise Cancelled('Cancelled.')
+        try:
+            suggestions[tool] = profile_suggestions(lines, resolved, tool)
+        except UnsupportedGCode as error:
+            preview['suggestion_error'] = str(error)
     for region in preview['layers']:
         layer = region['layer']; key = str(layer)
         context = all_context.get(key, dict(paths=[],motions=[],roles=[],tools=[],duration=0))
@@ -240,8 +262,6 @@ def enrich_preview(report, lines, cfg, resolved, cancelled):
         deposited = unary_union([LineString(p).buffer(width*.5) for p in region['paths'] if len(p)>1])
         region['deposited_area_mm2'] = round(deposited.area,2)
         region['coverage_percent'] = report.get('minimum_coverage_percent')
-        if region['tool'] not in suggestions:
-            suggestions[region['tool']] = profile_suggestions(lines,resolved,region['tool'])
     preview['suggestions'] = list(suggestions.values())
 
 

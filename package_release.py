@@ -69,6 +69,7 @@ files = {
     "ui/workbench.js": ROOT / "ui/workbench.js",
     "tests/test_workbench.py": ROOT / "tests/test_workbench.py",
     "tests/test_firmware_compatibility.py": ROOT / "tests/test_firmware_compatibility.py",
+    "tests/test_community_reports.py": ROOT / "tests/test_community_reports.py",
     "docs/FIRMWARE_COMPATIBILITY.md": ROOT / "docs/FIRMWARE_COMPATIBILITY.md",
     "tests/test_plugin.py": ROOT / "tests/test_plugin.py",
     "docs/WORKBENCH.md": ROOT / "docs/WORKBENCH.md",

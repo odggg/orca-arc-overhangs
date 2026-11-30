@@ -111,6 +111,11 @@ const {chromium}=require('playwright');
   assert.equal(await page.locator('#support_fan_percent').inputValue(),'100');
   await page.locator('#save').click();await page.getByText('Saved.',{exact:true}).waitFor();
   assert.equal(await page.evaluate(()=>window.__config.support_fan_percent),100);
+  // The retained snapshot can differ from saved settings, without offering
+  // an Apply action that saves the same values again.
+  assert.equal(await page.locator('#preview-warning').isVisible(),true);
+  assert.equal(await page.locator('#preview-reslice').isVisible(),false);
+  assert((await page.locator('#preview-warning-message').textContent()).includes('Click Slice plate'));
   assert.equal(await page.evaluate(()=>Object.hasOwn(window.__config,'filament_type')),false);
   await page.evaluate(config=>{window.__config=config;},materialOriginal);
   await page.locator('#suggestion-material').selectOption('auto');
@@ -257,6 +262,8 @@ const {chromium}=require('playwright');
   assert.equal(await page.locator('#export-paths polyline').count(),0);
   assert.equal(await page.locator('#preview-warning').isVisible(),true);
   assert((await page.locator('#preview-warning-message').textContent()).includes('Slice plate'));
+  assert.equal(await page.locator('#preview-reslice').isVisible(),false);
+  assert.equal(await page.locator('#preview-empty-title').textContent(),'Ready to slice again');
   // Changes made in the sidebar appear without a reload, even if the slice revision is unchanged.
   await page.evaluate(()=>{window.__config.arc_speed_mm_s=4.25;});
   await page.waitForFunction(()=>document.querySelector('#arc_speed_mm_s').value==='4.25');
