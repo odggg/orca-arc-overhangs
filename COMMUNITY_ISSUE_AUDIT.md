@@ -1,4 +1,19 @@
-# Community issue audit — 2026-10-30
+# Community issue audit — 2026-11-30
+
+Read the 20 newest top-level comments and their visible replies in the signed-in
+[Orca Cloud page](https://cloud.orcaslicer.com/app/plugins/shared-plugins/3408ada1-7b45-45a2-9059-feb746a26496), sorted Recent.
+
+| Report | Result |
+|---|---|
+| `@liftbag`: Bambu fan drops to zero when `M106` and `M106 P1` are mixed. | Reproduced in synthetic Bambu G-code. Both forms now share P1 state when Bambu virtual-tool markers identify the stream. Other firmware channels and auxiliary/chamber fans remain separate. |
+| `@fichl`: stale preview and ineffective Apply action. | Fixed a confirmed UI case where the older snapshot kept Apply visible after successful saving. Stale state now explicitly asks for a new Orca slice. No claim that every host-side preview stall is resolved. |
+| `@orca_e49ed437d1`: material starting points unavailable. | Removed the dependency on successful Arc generation. Any valid sliced model with usable nozzle/filament data can provide suggestions. Exact host/profile issue remains unverified. |
+| `@arty_the_second`: GEOS zero scale factor. | Added a conservative fallback that retains the original affected bridge. Verified by injecting the reported exception; the underlying geometry has not been supplied. |
+| `@knockedout`: RRF G10 still rejected on 0.4.8. | Added tool-query support (`G10 P0`). Other unsupported variants now show their exact command and line. The reporter's command is still needed; coordinate offsets are not silently accepted. |
+| `@orca_68b0a7b747`: 31 mm cylinder works on a 13 mm square base but not 15 mm. | Both idealized geometries generate anchored Arcs above 95% coverage at defaults. Actual model/G-code needed. Rejection diagnostics now distinguish area/length thresholds from anchoring/coverage. No force-generation bypass added. |
+| Centauri freeze / Snapmaker or Qidi missing paths. | No new reproducer supplied. These reports remain open; synthetic compatibility checks are not hardware validation. |
+
+## Earlier audit — 2026-10-30
 
 Scope: public open reports in the original PrusaSlicer integration, plus the
 visible Orca Cloud Plugin Hub comments shown in the user's screenshot. The saved

@@ -22,6 +22,17 @@ firmware-retraction flag. Coordinate offsets, expressions and unknown parameters
 remain unsupported. Temperature changes inside a bridge preserve the original
 bridge instead of discarding those commands.
 
+The unreleased November 30 changes also accept tool queries such as `G10 P0`
+without retracting. Unsupported variants identify their command and line number.
+The follow-up RRF report has no actual G10 line yet, so its cause remains open.
+
+## Bambu part-cooling aliases (unreleased)
+
+On streams with Bambu virtual-tool markers, unqualified `M106`/`M107` and P1
+share one recorded fan state. This prevents stale off commands being restored
+around generated paths. Explicit auxiliary/chamber channels remain independent;
+non-Bambu firmware keeps its original default P0 channel.
+
 References: [Duet G-code dictionary](https://docs.duet3d.com/User_manual/Reference/Gcodes),
 [Marlin M109](https://marlinfw.org/docs/gcode/M109.html).
 

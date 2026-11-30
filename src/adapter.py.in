@@ -261,6 +261,7 @@ class State:
     firmware_retracted: bool = False
     tool: int = 0
     modal: tuple = ()
+    default_fan: int = 0
 
 @dataclass
 class Move:
@@ -324,7 +325,7 @@ def command(line):
 
 
 def rrf_temperature_commands(line, cmd):
-    """Recognize temperature-only RRF commands without accepting coordinate offsets.
+    """Recognize RRF temperature commands and tool queries, without coordinate offsets.
 
     Heater lists must be preserved verbatim: G10 S200:210 controls two heaters,
     whereas the general G-code word parser only represents scalar parameters.
@@ -337,7 +338,7 @@ def rrf_temperature_commands(line, cmd):
     if not matches or re.sub(r"([PRSA])\s*(" + NUMBER + r"(?::" + NUMBER + r")*)", "", tail).strip():
         return None
     params = {match[1]: match[2] for match in matches}
-    if len(params) != len(matches) or "P" not in params or not ({"S", "R", "A"} & params.keys()):
+    if len(params) != len(matches) or "P" not in params:
         return None
     if cmd == "G10" and "A" in params:
         return None
@@ -371,6 +372,8 @@ def parse(lines, cancelled=lambda: False):
     # a physical multi-tool change. Ordinary Orca T0/T1 commands are physical.
     tool_commands = {command(line)[0] for line in lines if line.lstrip().startswith(("T", "t"))}
     has_bambu_virtual_markers = bool(tool_commands & {"T255", "T1000"})
+    # Bambu's unqualified M106/M107 controls P1, not an independent P0 fan.
+    state.default_fan = 1 if has_bambu_virtual_markers else 0
     has_nonzero_physical_tool = any(cmd[1:].isdigit() and int(cmd[1:]) not in (0, 255, 1000)
                                     for cmd in tool_commands)
     for i, line in enumerate(lines):
@@ -430,7 +433,10 @@ def parse(lines, cancelled=lambda: False):
                 state.modal = tuple(sorted({**dict(state.modal), **temperature}.items()))
                 continue
             if line.split(";", 1)[0].strip().upper() != cmd or cmd == "M568":
-                raise UnsupportedGCode(cmd + " has unsupported parameters; only firmware retract/unretract or RRF temperature-only commands are supported.")
+                body = line.split(";", 1)[0].strip()
+                raise UnsupportedGCode(f"Unsupported {cmd} at G-code line {i + 1}: {body}. "
+                                       "Supported: firmware retract/unretract, RRF tool queries and temperature-only commands. "
+                                       "Share this command when reporting the error.")
             # Orca emits parameterless G10/G11 for firmware retract. Track the
             # state independently from E-based retracts because only G11 clears it.
             state.firmware_retracted = cmd == "G10"
@@ -452,7 +458,7 @@ def parse(lines, cancelled=lambda: False):
                 if value is not None:
                     modal[f"temperature:{tool}"] = f"M104 T{tool} S{value:g}\n"
             elif cmd in ("M106", "M107"):
-                channel = int(words.get("P", 0))
+                channel = int(words.get("P", state.default_fan))
                 speed = words.get("S", 255) if cmd == "M106" else 0
                 modal[f"fan:{channel}"] = f"M106 P{channel} S{speed:g}\n"
             state.modal = tuple(sorted(modal.items()))
@@ -557,9 +563,11 @@ TOPOLOGY_REASON = "Bridge geometry could not be calculated; kept Orca's original
 
 
 def is_topology_error(error):
-    # Shapely 2 exposes GEOS topology failures as GEOSException. Other GEOS
-    # errors should still propagate so unexpected failures remain visible.
-    return isinstance(error, TopologicalError) or "TopologyException" in str(error)
+    # GEOS can also fail to find a usable precision scale for an overlay.
+    # Keep that region unchanged, like a topology failure. Other GEOS errors
+    # still propagate so unexpected failures remain visible.
+    return (isinstance(error, TopologicalError) or "TopologyException" in str(error)
+            or "Scale factor must be non-zero" in str(error))
 
 
 def record_kept_region(report, layer, reason):
@@ -1859,6 +1867,7 @@ def process_text(text, overrides=None, resolved=None, cancelled=lambda: False):
     def skipped(reason):
         record_kept_region(report, feature.layer, reason)
     if not bridges:
+        empty_slice_preview(report, lines, cfg, resolved, cancelled, features)
         return text, report
     printer_by_tool = {}
     by_layer = {}
@@ -1917,7 +1926,7 @@ def process_text(text, overrides=None, resolved=None, cancelled=lambda: False):
             arcs = []
             coverages = []
             valid = bool(pieces)
-            reason = "Insufficient area, anchoring or coverage"
+            reason = "No bridge area inside the current layer outline"
             supported_margin = support.buffer(width * 0.05)
             for poly in pieces:
                 unsupported = poly.difference(supported_margin)
@@ -1926,6 +1935,10 @@ def process_text(text, overrides=None, resolved=None, cancelled=lambda: False):
                 # In particular, keep Bridge paths that are supported by the
                 # previous layer's footprint unchanged.
                 if poly.area < cfg["minimum_area_mm2"] or not geometric_overhang:
+                    reason = (f"Unsupported bridge area below minimum ({unsupported.area:.2f} mm²; "
+                              f"required {cfg['minimum_area_mm2']:g} mm²)" if unsupported.area < cfg["minimum_area_mm2"]
+                              else f"Unsupported boundary below minimum length ({unsupported.length:.2f} mm; "
+                                   f"required {cfg['minimum_overhang_length_mm']:g} mm)")
                     valid = False
                     break
                 # Small contour differences can otherwise trigger a full fill of
@@ -1938,6 +1951,7 @@ def process_text(text, overrides=None, resolved=None, cancelled=lambda: False):
                 fill = fill_polygon_wave if wave_mode else fill_polygon
                 generated = fill(poly, support, cfg, printer, cancelled)
                 if generated is None:
+                    reason = f"Arc/Wave anchoring or coverage check failed (minimum coverage {cfg['minimum_coverage_percent']:g}%)"
                     valid = False
                     break
                 part, coverage = generated
@@ -2054,6 +2068,7 @@ def process_text(text, overrides=None, resolved=None, cancelled=lambda: False):
             if short > 0 and last.moves and not is_retracted(last.moves[-1].after):
                 replacements.append((last.end, last.end, [f"G4 P{round(short * 1000)}\n"]))
     if not replacements:
+        empty_slice_preview(report, lines, cfg, resolved, cancelled, features)
         return text, report
     # Zero-width arc insertions can be earlier or later than the Bridge
     # feature they replace. Group coincident insertions and apply every edit
