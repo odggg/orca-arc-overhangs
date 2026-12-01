@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.10 - 2026-12-01
+
+- Default to 100% part and auxiliary cooling on Arc layers and the next two layers. Restore the original cooling afterwards.
+- Keep Arc anchoring inside the inner walls, away from exposed outer walls and hole walls, even with large overlap settings.
+
+- Stop reading slice files or requesting preview access when Arc Overhang is not selected in the process or is disabled.
+- Clear pending preview retries after deselecting the plugin.
+
 ## 0.4.9 - 2026-11-30
 
 - Keep Bambu part cooling consistent when G-code mixes `M106` and `M106 P1`.

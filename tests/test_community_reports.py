@@ -38,7 +38,7 @@ class CommunityReports(unittest.TestCase):
                             fans = bambu_fans_at_extrusions(output)
                             self.assertTrue(fans)
                             self.assertTrue(all(s[1] == 255 and s[3] == 33 for s in fans))
-                            self.assertTrue(all(s[2] in (77, 120) for s in fans))
+                            self.assertTrue(all(s[2] in (77, 120, 255) for s in fans))
 
     def test_other_firmwares_keep_fan_channels_separate(self):
         source = 'M106 S90\nM106 P1 S150\n' + fixture()

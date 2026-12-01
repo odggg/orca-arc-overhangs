@@ -53,14 +53,14 @@ function selectedSuggestion(){
 function showSuggestion(){
   const suggestion=selectedSuggestion();
   if($('apply-suggestion'))$('apply-suggestion').disabled=!suggestion||readonly();
-  text('suggestion-note',suggestion?`${suggestion.selectedMaterial} starting points · ${suggestion.nozzle} mm nozzle · ${suggestion.layer_height} mm layer. Suggested ${suggestion.values.arc_speed_mm_s} mm/s, part-cooling fan ${suggestion.values.support_fan_percent}%, gap ${suggestion.values.peel_gap_mm} mm. ${suggestion.automatic?'Uses the sliced profile’s fan limit.':'Uses the selected material’s cooling, keeping nozzle and flow limits from the sliced profile.'} These are shared plugin settings; review every tool in a multi-material print.`:lastReport?.preview?.suggestion_error?`Material starting points unavailable: ${lastReport.preview.suggestion_error}`:'Slice a model to read nozzle and flow limits. Generated Arcs are not required.');
+  text('suggestion-note',suggestion?`${suggestion.selectedMaterial} starting points · ${suggestion.nozzle} mm nozzle · ${suggestion.layer_height} mm layer. Suggested ${suggestion.values.arc_speed_mm_s} mm/s, part-cooling fan ${suggestion.values.support_fan_percent}%, gap ${suggestion.values.peel_gap_mm} mm. ${suggestion.automatic?'Uses the sliced profile’s fan limit.':'Uses the selected material’s cooling, keeping nozzle and flow limits from the sliced profile.'} ${$('arc_full_cooling')?.checked && $('overhang_mode')?.value==='arc'?'Full Arc cooling is enabled and takes priority: 100% on Arc layers and the next two layers.':''} These are shared plugin settings; review every tool in a multi-material print.`:lastReport?.preview?.suggestion_error?`Material starting points unavailable: ${lastReport.preview.suggestion_error}`:'Slice a model to read nozzle and flow limits. Generated Arcs are not required.');
 }
 function renderParameterGuide(){
   const root=$('parameter-guide');if(!root)return;
   const overlap=Number($('wall_overlap_mm')?.value||0),spacing=Number($('arc_spacing_nozzle_ratio')?.value||.95);
   const gap=Number($('peel_gap_mm')?.value||.1),slow=Number($('upper_speed_percent')?.value||50);
   const cards=[
-    ['Inner wall overlap',`Reach into inner walls: ${overlap} mm. The outer model boundary remains the limit.`, 'overlap'],
+    ['Inner wall overlap',`Reach into inner walls: ${overlap} mm. In Arc mode, exposed outer and hole walls stay protected; anchoring stops before their beads.`, 'overlap'],
     ['Path spacing',`Arc spacing is ${spacing} × nozzle diameter. Smaller spacing means more paths.`, 'spacing'],
     ['Removable floor',`Vertical separation: ${gap} mm. A clear lower-layer insertion is required; otherwise this region is kept unchanged.`, 'gap'],
     ['Layers above support',`Inside the generated footprint: ${slow}% of the original feed. Outside: original feed.`, 'slow'],
@@ -71,7 +71,7 @@ function renderParameterGuide(){
     const card=document.createElement('article'),heading=document.createElement('h3'),note=document.createElement('p');heading.textContent=title;note.textContent=copy;
     const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 300 105');svg.setAttribute('role','img');svg.setAttribute('aria-label',title+' concept');
     function line(points,color,width=3){const path=document.createElementNS(svg.namespaceURI,'polyline');path.setAttribute('points',points);path.setAttribute('fill','none');path.setAttribute('stroke',color);path.setAttribute('stroke-width',width);svg.appendChild(path);}
-    if(kind==='overlap'){for(let x=65;x<=125;x+=20)line(`${x},15 ${x},90`,'#89949c',5);for(let y=25;y<=85;y+=20)line(`${125-Math.min(100,overlap*45)},${y} 265,${y}`,'#208369');}
+    if(kind==='overlap'){for(let x=65;x<=125;x+=20)line(`${x},15 ${x},90`,'#89949c',5);for(let y=25;y<=85;y+=20)line(`${Math.max(74,125-Math.min(100,overlap*45))},${y} 265,${y}`,'#208369');}
     if(kind==='spacing'){const step=Math.max(5,Math.min(25,spacing*18));for(let x=40;x<265;x+=step)line(`${x},90 ${x+18},60 ${x},20`,'#208369');}
     if(kind==='gap'){line('35,90 35,30 110,30','#89949c',10);line('110,30 270,30','#89949c',6);line(`95,${40+Math.min(35,gap*110)} 270,${40+Math.min(35,gap*110)}`,'#208369',5);}
     if(kind==='slow'){line('25,60 100,60','#89949c',4);line('100,60 220,60','#208369',4);line('220,60 280,60','#89949c',4);for(let x=110;x<220;x+=Math.max(5,slow/4))line(`${x},48 ${x},72`,'#208369',2);}

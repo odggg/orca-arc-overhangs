@@ -126,8 +126,71 @@ class SlicePreviewTests(unittest.TestCase):
         self.assertEqual(self.state['_preview_state'],'cancelled')
     def test_disabled_plugin_does_not_read_file(self):
         self.cap.config='{"enabled":false}';self.ctx.msg='missing.gcode'
+        with patch.object(Path,'read_bytes') as reader:
+            self.fire('GCodeExportFinished')
+            reader.assert_not_called()
+        self.assertEqual(self.state['_preview_state'],'disabled')
+    def test_unselected_pipeline_never_reads_or_keeps_a_pending_permission(self):
+        for selection in ('', '"Another Arc Overhang"', '"Arc Overhang copy"', '"Other";"Second"'):
+            with self.subTest(selection=selection):
+                self.pipeline='"Arc Overhang"'
+                self.deny_preview()
+                self.pipeline=selection
+                with patch.object(Path,'read_bytes') as reader:
+                    self.fire('SliceStarted');self.fire('GCodeExportFinished')
+                    reader.assert_not_called()
+                self.assertEqual(self.state['_preview_state'],'disabled')
+                self.assertIsNone(self.cap._pending_preview)
+                self.assertIsNone(self.state['_last_report'])
+    def test_selected_pipeline_in_a_list_still_generates_preview(self):
+        self.pipeline='"Other"; "Arc Overhang"; "Last"'
+        self.fire('SliceStarted');self.fire('GCodeExportFinished')
+        self.assertEqual(self.state['_preview_state'],'ready')
+        self.assertGreater(self.state['_last_report']['generated_arcs'],0)
+    def test_retry_after_deselect_or_disable_never_reads(self):
+        for disabled in (False,True):
+            with self.subTest(disabled=disabled):
+                self.pipeline='"Arc Overhang"';self.cap.config='{}'
+                revision=self.deny_preview()
+                if disabled: self.cap.config='{"enabled":false}'
+                else: self.pipeline=''
+                with patch.object(Path,'read_bytes') as reader:
+                    self.page.on_message({'action':'retry_preview','request_id':1,'config':{'revision':revision}})
+                    reader.assert_not_called()
+                self.assertFalse(self.page.message['ok'])
+                self.assertIsNone(self.cap._pending_preview)
+                self.assertEqual(self.state['_preview_state'],'disabled')
+    def test_disabled_execute_does_not_read_gcode_or_resolved_settings(self):
+        # Inactive geometry settings must not prevent skipping the capability.
+        self.cap.config='{"enabled":false,"minimum_arc_time_s":0}'
+        ctx=types.SimpleNamespace(step=99,gcode_path=str(self.file),cancelled=lambda:False)
+        with patch.object(Path,'read_bytes') as reader:
+            result=self.cap.execute(ctx)
+            reader.assert_not_called()
+        self.assertIn('disabled',result[0])
+        self.assertEqual(self.file.read_bytes(),self.original)
         self.fire('GCodeExportFinished')
         self.assertEqual(self.state['_preview_state'],'disabled')
+    def test_unknown_selection_fails_closed_but_does_not_require_editor_api(self):
+        self.host.host.preset=types.SimpleNamespace()
+        self.fire('GCodeExportFinished')
+        self.assertEqual(self.state['_preview_state'],'ready')
+        self.host.host.preset_bundle=None
+        with patch.object(Path,'read_bytes') as reader:
+            self.fire('GCodeExportFinished')
+            reader.assert_not_called()
+        self.assertEqual(self.state['_preview_state'],'disabled')
+    def test_page_poll_clears_deselected_preview_without_revision_churn(self):
+        self.fire('GCodeExportFinished')
+        self.pipeline=''
+        with patch.object(Path,'read_bytes') as reader:
+            self.page.on_message({'action':'preview','request_id':1,'config':{}})
+            revision=self.page.message['revision']
+            self.page.on_message({'action':'preview','request_id':2,'config':{'revision':revision}})
+            reader.assert_not_called()
+        self.assertEqual(self.page.message['state'],'disabled')
+        self.assertFalse(self.page.message['changed'])
+        self.assertIsNone(self.state['_last_report'])
     def test_binary_input_fails_preview_without_mutation(self):
         self.file.write_bytes(b'PKbroken')
         self.fire('GCodeExportFinished')

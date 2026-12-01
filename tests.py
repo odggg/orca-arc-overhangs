@@ -52,7 +52,7 @@ class Tests(unittest.TestCase):
             source += f"G1 X29 Y{y:.3f}\nG1 X30.14 Y{y:.3f} E.05\n"
         output, report = a.process_text(source, {"wall_overlap_mm": .8, "minimum_area_mm2": 0})
         self.assertEqual(output, source)
-        self.assertEqual(report["skip_reasons"], {"Unsupported area too narrow for an Arc path": 1})
+        self.assertEqual(report["skip_reasons"], {"Unsupported boundary below minimum length (0.00 mm; required 5 mm)": 1})
 
     def test_anchor_order_preserves_first_endpoint_on_equal_distance(self):
         from shapely.geometry import box
@@ -194,7 +194,7 @@ class Tests(unittest.TestCase):
                                    ("slowdown_above_support", {"upper_slowdown_layers": 1}),
                                    ("retime_feature", {"overhang_mode": "wave", "wave_perimeter_speed_mm_s": 25})):
             with self.subTest(function=function), patch.object(a, function, side_effect=error) as operation:
-                output, report = a.process_text(fixture() + upper, settings)
+                output, report = a.process_text(fixture() + upper, {**settings, "arc_full_cooling": False})
                 self.assertTrue(operation.called)
                 self.assertEqual(report["replaced_features"], 1, report)
                 self.assertIn(a.MARKER + "BEGIN", output)
@@ -220,7 +220,7 @@ class Tests(unittest.TestCase):
         for style in ("modern", "legacy"):
             with self.subTest(style=style):
                 source = fixture(style)
-                output, report = a.process_text(source, {"minimum_coverage_percent": 80})
+                output, report = a.process_text(source, {"minimum_coverage_percent": 80, "arc_full_cooling": False})
                 self.assertEqual(report["replaced_features"], 1, report)
                 self.assertGreater(report["generated_arcs"], 5)
                 self.assertIn(a.MARKER, output)
@@ -389,7 +389,7 @@ class Tests(unittest.TestCase):
         source += "T0\n; FEATURE: Inner wall\nG1 X12 Y12 E.2 F1700\nM104 S0\n"
         for mode in a.CHOICES["print_order"]:
             with self.subTest(mode=mode):
-                output, report = a.process_text(source, {"print_order": mode})
+                output, report = a.process_text(source, {"print_order": mode, "arc_full_cooling": False})
                 self.assertEqual(report["replaced_features"], 1, report)
                 self.assertEqual([line for line in output.splitlines() if line.startswith("T")], ["T1", "T0"])
                 source_end = a.parse(source.splitlines(True))[-1].moves[-1].after
@@ -436,7 +436,7 @@ class Tests(unittest.TestCase):
         source += "; FEATURE: Custom\nG1 F1300\n"
         for mode in a.CHOICES["print_order"]:
             with self.subTest(mode=mode):
-                output, report = a.process_text(source, {"print_order": mode})
+                output, report = a.process_text(source, {"print_order": mode, "arc_full_cooling": False})
                 self.assertEqual(report["replaced_features"], 1, report)
                 parsed = a.parse(output.splitlines(True))
                 actual, expected = parsed[-1].moves[-1].after, a.parse(source.splitlines(True))[-1].moves[-1].after
@@ -584,7 +584,7 @@ class Tests(unittest.TestCase):
             arc_footprint = a.unary_union([line.buffer(arc_width / 2) for line in arcs])
             measured.append(arc_footprint.intersection(wall_footprint).area)
         self.assertLess(measured[0], 1e-6, measured)
-        self.assertLess(measured[1], measured[2], measured)
+        self.assertTrue(all(area < 1e-6 for area in measured), measured)
 
     def test_inner_wall_overlap_can_reach_inner_wall_beyond_outer_wall_width(self):
         current = a.Polygon(
@@ -593,8 +593,9 @@ class Tests(unittest.TestCase):
         bridge = a.LineString([(1, 5), (2, 5)])
         narrow = a.bridge_region([bridge], current, 0.42, 0.38, 0.2)
         extended = a.bridge_region([bridge], current, 0.42, 0.38, 4.0)
-        wall_window = a.Polygon([(3.7, 4.0), (4.3, 4.0), (4.3, 6.0), (3.7, 6.0)])
-        inner_wall_band = current.boundary.buffer(0.21).intersection(wall_window)
+        # A hole contour is an exposed outer wall too. The eligible inner wall
+        # sits further inside the solid, not on the visible hole boundary.
+        inner_wall_band = a.LineString([(3, 4), (3, 6)]).buffer(0.21)
         self.assertLess(narrow.intersection(inner_wall_band).area, 1e-6)
         self.assertGreater(extended.intersection(inner_wall_band).area, 0.05)
 

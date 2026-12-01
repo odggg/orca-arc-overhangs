@@ -1,10 +1,22 @@
 # Arc Overhang for OrcaSlicer 2.5
 
-Native Arc Overhang plugin for OrcaSlicer 2.5, based on the integration by Kelsch, Nicolai Wachenschwan and Steven McCulloch. Current package version: 0.4.9 with the fixes recorded in [CHANGELOG.md](CHANGELOG.md).
+Native Arc Overhang plugin for OrcaSlicer 2.5, based on the integration by Kelsch, Nicolai Wachenschwan and Steven McCulloch. Current package version: 0.4.10 with the fixes recorded in [CHANGELOG.md](CHANGELOG.md).
+
+Full Arc cooling is enabled by default, including for existing saved profiles.
+It holds part cooling at 100% on Arc layers and the next two layers for the same
+tool. Bambu auxiliary cooling (P2) also runs at 100%; other firmware requires an
+existing P2 command. Chamber cooling is unchanged. The original fan state resumes
+after each affected tool run. Turn off **Full Arc cooling** to use custom material
+cooling. Wave mode retains its separate controls.
+
+Arc wall overlap can reach multiple inner wall lines, but now stops before the
+exposed outer-wall bead, including contours around holes. The nozzle width, not
+just the path spacing, is reserved at those boundaries. Re-slice after updating;
+previously exported G-code is not changed by installing the plugin.
 
 ## Install and use
 
-Use [orca_arc_overhang-0.4.9-py3-none-any.whl](https://github.com/odggg/orca-arc-overhangs/releases/download/v0.4.9/orca_arc_overhang-0.4.9-py3-none-any.whl). The single-file plugin is [dist/arc_overhang.py](dist/arc_overhang.py). German setup and control descriptions are in [README_DE.md](README_DE.md). Check [VALIDATION.md](VALIDATION.md) for tested behavior and remaining limitations.
+Use [orca_arc_overhang-0.4.10-py3-none-any.whl](https://github.com/odggg/orca-arc-overhangs/releases/download/v0.4.10/orca_arc_overhang-0.4.10-py3-none-any.whl). The single-file plugin is [dist/arc_overhang.py](dist/arc_overhang.py). German setup and control descriptions are in [README_DE.md](README_DE.md). Check [VALIDATION.md](VALIDATION.md) for tested behavior and remaining limitations.
 
 The preview calculates support automatically when Orca finishes slicing. Open the Arc Overhang tab to inspect the result; no manual file export is required for this view. Final G-code processing still runs through the configured pipeline. Native Orca GUI validation and physical print testing remain outstanding; see VALIDATION.md.
 

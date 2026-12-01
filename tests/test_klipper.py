@@ -62,7 +62,7 @@ class KlipperTests(unittest.TestCase):
         self.assertFalse(a.is_retracted(bridge.moves[-1].after))
 
     def test_screenshot_bridge_replaced_in_both_modes_and_orders(self):
-        source = screenshot_fixture()
+        source = "M106 S0\nM106 P2 S0\n" + screenshot_fixture() + "G1 ; final state probe\n"
         original = a.parse(source.splitlines(True))
         expected_limits = limits_at_moves(source)
         for mode in ("arc", "wave"):
