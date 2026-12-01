@@ -2475,7 +2475,7 @@ def config_page(as_tab=False):
              for source, (target, _) in WAVE_IMPORT.items()}
     quick = {"arc_speed_mm_s", "arc_spacing_nozzle_ratio", "wall_overlap_mm",
              "wave_speed_mm_s", "wave_line_spacing_mm", "wave_flow_mm3_per_mm"}
-    groups = {name: [] for name in ("arc_quick", "wave_quick", "anchor_quick", "cooling_quick", "arc", "wave", "floor", "shared", "motion", "cooling", "limits")}
+    groups = {name: [] for name in ("arc_quick", "wave_quick", "anchor_quick", "cooling_quick", "rim", "arc", "wave", "floor", "shared", "motion", "cooling", "limits")}
     section = "arc"
     for key, label, unit in fields:
         if key is None:
@@ -2511,12 +2511,20 @@ def config_page(as_tab=False):
         row = (f'<div class="field" data-field="{key}"><label for="{key}">{escape(label)}</label>{control}'
                f'<p class="field-help" id="help-{key}">{escape(hint)}</p></div>')
         group = section
-        if key in ("arc_part_percent", "arc_aux_percent", "arc_anchor_rings"):
+        if key == "arc_anchor_rings":
+            group = "rim"
+        elif key in ("arc_part_percent", "arc_aux_percent"):
             group = "cooling_quick"
         elif key == "wall_overlap_mm":
             group = "anchor_quick"
         elif key in quick:
             group = section + "_quick"
+        elif section in ("wave", "floor") and ("fan_" in key or "temperature" in key or "min_time" in key or "min_layer_time" in key):
+            group = "cooling"
+        elif key in ("wave_end_retract_mm", "wave_travel_speed_mm_s"):
+            group = "motion"
+        elif key in ("wave_min_width_mm", "wave_min_new_area_mm2", "wave_min_length_mm", "wave_max_iterations"):
+            group = "limits"
         elif key in ("arc_full_cooling", "arc_aux_channel", "arc_klipper_aux_name",
                      "initial_fan_percent", "support_fan_percent", "support_fan_override", "path_cooling_s"):
             group = "cooling"
@@ -2526,6 +2534,8 @@ def config_page(as_tab=False):
         elif key in ("minimum_area_mm2", "minimum_overhang_length_mm", "minimum_coverage_percent",
                      "z_min_mm", "z_max_mm", "points_per_circle", "max_centers", "max_edge_gap_mm"):
             group = "limits"
+        if section in ("arc", "wave", "floor") and group in ("cooling", "motion", "limits"):
+            row = row.replace('class="field"', f'class="field" data-mode="{"arc" if section == "arc" else "wave"}"', 1)
         groups[group].append(row)
     # Retain the legacy ratio setting in the expert controls as well: no saved
     # configuration key silently disappears when the UI is simplified.

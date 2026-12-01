@@ -38,7 +38,7 @@ function renderState() {
   all('#sequence li').forEach((el,index)=>{el.textContent=labels[index];});
   text('sequence-note',removable?'Experimental floor inserted earlier when space permits. The original model paths and infill pattern are retained.':slicer?'Normal walls and infill stay in their sliced positions. Early Overhang walls follow the support.':'The previous order is kept within each layer and tool section.');
   const note=$('floor-note'); if(note) note.hidden=!(wave && $('wave_floor_use_hilbert')?.checked);
-  renderGuide(); renderPreviewWarning(); renderParameterGuide();
+  renderGuide(); renderPreviewWarning(); renderParameterGuide(); showSuggestion();
 }
 function renderGuide() {
   const group=$('guide-paths'); if(!group) return;
@@ -233,6 +233,7 @@ function renderReport(report) {
   const valid=report && !report.error;
   text('stat-regions',valid?report.replaced_features:'—');
   text('stat-paths',valid?report.generated_arcs:'—');
+  if ($('hilbert-summary')) $('hilbert-summary').hidden = !(valid && report.hilbert_features > 0);
   text('stat-hilbert',valid?(report.hilbert_features||0):'—');
   text('last-report',!report?'Slice a model to generate the preview.':report.error?'Preview: '+report.error:`Preview: ${report.replaced_features} regions replaced, ${report.generated_arcs} support paths, ${report.skipped_features} skipped.${report.preview_error?' '+report.preview_error:''}`);
   const reasons=Object.entries(report?.skip_reasons||{}), details=$('report-details'),list=$('skip-list');
