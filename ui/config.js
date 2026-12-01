@@ -1,4 +1,9 @@
 const defaults = __DEFAULTS__;
+function normalizeSettings(saved) {
+  const values = {...defaults, ...saved};
+  if (typeof values.arc_anchor_rings === 'boolean') values.arc_anchor_rings = values.arc_anchor_rings ? 2 : 0;
+  return values;
+}
 const IMPORT = __IMPORT__;
 const ALIASES = __ALIASES__;
 const fields = Object.keys(defaults);
@@ -61,7 +66,8 @@ function renderGuide() {
 function renderPreviewWarning() {
   const el=$('preview-warning'); if(!el) return;
   const snapshot=lastReport?.preview, values=collect();
-  const different=snapshot?.settings && fields.some(key=>snapshot.settings[key]!==undefined && snapshot.settings[key]!==values[key]);
+  const sliced=snapshot?.settings && normalizeSettings(snapshot.settings);
+  const different=sliced && fields.some(key=>snapshot.settings[key]!==undefined && sliced[key]!==values[key]);
   const pending=!!draft && (!savedConfig || fields.some(key=>savedConfig[key]!==values[key]));
   el.hidden=!(pending || different || previewState==='stale' || configConflict);
   const unsupported=settingsBridge.canSync===false;
@@ -70,7 +76,7 @@ function renderPreviewWarning() {
 }
 function syncHostSettings(response) {
   if(!response.config || savingUI)return;
-  const values={...defaults,...response.config};
+  const values=normalizeSettings(response.config);
   const changed=savedConfig && (fields.some(key=>values[key]!==savedConfig[key]) || JSON.stringify(response.config_context)!==JSON.stringify(savedContext));
   if(changed && draft){configConflict=true;status.textContent='Settings changed in Orca. Reload settings before applying edits.';renderPreviewWarning();return;}
   if(!draft){
@@ -247,15 +253,15 @@ async function initialize(discard=false) {
   try {
     let saved=await settingsBridge.getConfig(); if(typeof saved==='string') saved=JSON.parse(saved);
     if(discard===true){draft=null;if(applyTimer!==null){clearTimeout(applyTimer);applyTimer=null;}}
-    const incoming={...defaults,...(saved||{})};
+    const incoming=normalizeSettings(saved);
     if(draft && savedConfig && (fields.some(key=>incoming[key]!==savedConfig[key]) || JSON.stringify(typeof hostContext==='undefined'?null:hostContext)!==JSON.stringify(savedContext)))configConflict=true;
-    const values={...defaults,...(saved||{}),...(draft||{})};
+    const values={...incoming,...draft};
     for(const key of fields) {
       const el=$(key); if(!el) continue;
       if(typeof defaults[key]==='boolean') el.checked=values[key]; else el.value=values[key];
       el.disabled=readonly(); el.removeAttribute?.('aria-invalid');
     }
-    savedConfig={...defaults,...(saved||{})};savedContext=typeof hostContext==='undefined'?null:hostContext;
+    savedConfig=incoming;savedContext=typeof hostContext==='undefined'?null:hostContext;
     if(discard===true)configConflict=false;
     const contextNote=all('.context-note')[0];
     if(contextNote && settingsBridge.getPreview)contextNote.textContent=settingsBridge.canSync===false?"This Orca build cannot edit process settings from this tab. Use Plugin Configuration in the sidebar, then Slice plate.":"Changes apply to the active process after a short pause. Slice plate in Orca to update both previews.";

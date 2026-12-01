@@ -1,5 +1,5 @@
 # Arc Overhang fuer OrcaSlicer 2.5
-Version 1.0.0  -  01.12.2026  -  experimentell
+Version 1.0.1  -  01.12.2026  -  experimentell
 
 Der Wave-Modus (neu in 0.3.0) ist in README.md (Englisch) beschrieben.
 
@@ -10,15 +10,17 @@ Arc-Algorithmus von Steven McCulloch, Nicolai Wachenschwan und Kelsch.
 Unter Overview sind Bauteil- und Zusatzluefter einzeln einstellbar. Beide stehen
 standardmaessig auf 100 % fuer die Arc-Schicht und die zwei folgenden Schichten.
 Fine tuning erlaubt nummerierte Luefterkanaele oder einen Klipper-fan_generic-Namen.
-Bei geschlossenen Oeffnungen beginnt die Fuellung nach Moeglichkeit mit zwei
-Ankerringen am Rand. Offene Ueberhaenge verwenden die regulaere Verankerung.
+Unter Overview → Anchoring legt **Anchor rings** fest, mit wie vielen Ankerringen
+die Fuellung am Rand einer geschlossenen Oeffnung beginnt. Standard ist 2, mit 0
+sind die Ringe ausgeschaltet. Die Ringe koennen sichtbare Ansatzspuren an der
+Aussenwand verringern. Offene Ueberhaenge verwenden die regulaere Verankerung.
 
 Die Arc-Wandueberlappung bleibt vor sichtbaren Aussen- und Lochwaenden begrenzt,
 auch bei grossen Werten. Nach dem Update neu slicen; vorhandene Druckdateien
 werden durch die Installation nicht veraendert.
 
 ## Installation
-1. Die Datei **orca_arc_overhang-1.0.0-py3-none-any.whl** aus dem GitHub-Release herunterladen.
+1. Die Datei **orca_arc_overhang-1.0.1-py3-none-any.whl** aus dem GitHub-Release herunterladen.
 2. In OrcaSlicer 2.5 das Menue **Plugins** oeffnen.
 3. **Install local plugin** waehlen und die heruntergeladene WHL installieren.
    Nur eine Variante des Plugins aktivieren.

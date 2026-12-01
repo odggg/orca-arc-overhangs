@@ -95,6 +95,22 @@ class Tests(unittest.TestCase):
         self.assertEqual(a.generateMultipleConcentricArcs(
             center, 1, 1, a.LineString(), tangent_island, {"ArcWidth": 0.4}), [])
 
+    def test_center_search_matches_full_offset_with_hole_and_distant_island(self):
+        from shapely.geometry import box
+
+        base = box(-25, -25, 25, 25)
+        opening = box(-2, -2, 2, 2)
+        remaining = a.MultiPolygon([base.difference(opening), box(40, 40, 42, 42)])
+        offset = remaining.buffer(0.01)
+        # Cross the offset edge, lie completely in the hole, and offer tied vertices.
+        for arc in (box(1.989, -.5, 1.991, .5), box(-1, -1, 1, 1), box(-5, -5, 5, 5)):
+            candidates = [a.Point(xy) for xy in arc.exterior.coords if offset.contains(a.Point(xy))]
+            expected = max(candidates, key=base.boundary.distance, default=None)
+            point, distance, _ = a.get_farthest_point(arc, base, remaining)
+            self.assertEqual(point, expected)
+            if expected is not None:
+                self.assertEqual(distance, base.boundary.distance(expected))
+
     def test_arc_fill_with_support_touching_a_second_edge(self):
         from shapely.geometry import box
 

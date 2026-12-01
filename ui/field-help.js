@@ -94,10 +94,18 @@
         for(let y=21;y<=58;y+=18) path(`M${end} ${y}H214`);
         caption(49,78,'Exposed wall'); caption(183,78,'Support'); break;
       }
-      case 'rim':
-        shape('ellipse',{cx:117,cy:40,rx:76,ry:27,stroke:base,fill:'none','stroke-width':10});
-        if(on) for(const offset of [0,5]) shape('ellipse',{cx:117,cy:40,rx:76-offset,ry:27-offset,stroke:accent,fill:'none','stroke-width':2});
-        else arc(43,46,26); break;
+      case 'rim': {
+        const ellipse=(rx,ry,stroke,width)=>shape('ellipse',{cx:117,cy:35,rx,ry,stroke,fill:'none','stroke-width':width});
+        ellipse(83,29,warm,2);
+        ellipse(73,24,base,5);
+        const visible=bounded(Math.floor(n),0,12);
+        const pitch=Math.min(4,20/Math.max(1,visible));
+        for(let i=0;i<visible;i++) ellipse(72-i*pitch,23-i*pitch,accent,Math.min(2,pitch*.7));
+        path('M39 45 26 65h12',warm,1);
+        caption(53,78,'Outer wall');
+        caption(168,78,n===0?'Rings off':n>visible?`${n} rings (detail)`:`${n} anchor ring${n===1?'':'s'}`);
+        break;
+      }
       case 'spacing': {
         const step=bounded(7+n*(key.includes('ratio')?16:30),7,36);
         for(let r=15;r<128;r+=step) path(`M50 ${r+5}Q50 8 ${50+r} 8`); break;

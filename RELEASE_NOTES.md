@@ -1,6 +1,4 @@
-# Arc Overhang 1.0.0
+# Arc Overhang 1.0.1
 
-- Start eligible enclosed roofs with two rim anchors.
-- Set part and auxiliary cooling independently on Overview. Configure the auxiliary channel or Klipper fan name in Fine tuning.
-- Adjust speed, spacing, anchors, fans and layer order on Overview. Hover over a setting name or tap its question mark for an illustrated explanation.
-- Review material preset changes before applying them. Fine tuning groups advanced settings by purpose.
+- Set the number of anchor rings under Overview > Anchoring. The default is 2. Set it to 0 to turn rings off. Hover over the setting to see how the rings can reduce marks on the outer wall.
+- Generate arcs faster on complex overhangs. On the battery dispenser benchmark, the same 346 paths took 14 seconds instead of 81.
