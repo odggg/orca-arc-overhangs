@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.11 - 2026-12-01
+
+- Show Full Arc cooling and Inner wall overlap together in Cooling & anchoring on the Overview tab.
+
 ## 0.4.10 - 2026-12-01
 
 - Default to 100% part and auxiliary cooling on Arc layers and the next two layers. Restore the original cooling afterwards.
