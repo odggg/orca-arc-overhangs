@@ -1,5 +1,5 @@
 # Arc Overhang fuer OrcaSlicer 2.5
-Version 0.4.12  -  01.12.2026  -  experimentell
+Version 1.0.0  -  01.12.2026  -  experimentell
 
 Der Wave-Modus (neu in 0.3.0) ist in README.md (Englisch) beschrieben.
 
@@ -18,7 +18,7 @@ auch bei grossen Werten. Nach dem Update neu slicen; vorhandene Druckdateien
 werden durch die Installation nicht veraendert.
 
 ## Installation
-1. Die Datei **orca_arc_overhang-0.4.12-py3-none-any.whl** aus dem GitHub-Release herunterladen.
+1. Die Datei **orca_arc_overhang-1.0.0-py3-none-any.whl** aus dem GitHub-Release herunterladen.
 2. In OrcaSlicer 2.5 das Menue **Plugins** oeffnen.
 3. **Install local plugin** waehlen und die heruntergeladene WHL installieren.
    Nur eine Variante des Plugins aktivieren.
