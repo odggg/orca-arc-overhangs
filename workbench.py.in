@@ -350,6 +350,70 @@ def try_upper_slowdown(lines, cfg, cancelled, resolved, report):
         return lines, 0
 
 
+def full_arc_cooling(lines, cfg, cancelled=lambda: False):
+    """Apply cooling after relocation, preserving fan state outside Arc windows."""
+    if not cfg['arc_full_cooling'] or cfg['overhang_mode'] != 'arc':
+        return lines
+    generated = set()
+    inside = False
+    for i, line in enumerate(lines):
+        if line.strip() == MARKER + 'BEGIN': inside = True
+        if inside: generated.add(i)
+        if line.strip() == MARKER + 'END': inside = False
+    if not generated:
+        return lines
+    features = parse(lines, cancelled)
+    moves = [(f.layer, m) for f in features for m in f.moves]
+    targets = {(layer + offset, m.after.tool)
+               for layer, m in moves if m.index in generated and m.delta_e > 0
+               for offset in (0, 1, 2)}
+    # Do not invent an auxiliary channel on printers whose G-code never uses it.
+    has_aux = any(command(line)[0] in ('M106', 'M107') and command(line)[1].get('P') == 2
+                  for line in lines)
+    windows, run = [], []
+    def flush():
+        if run:
+            windows.append((run[0], run[-1]))
+            run.clear()
+    for layer, move in moves:
+        if cancelled(): raise Cancelled('Cancelled.')
+        if layer < 0:
+            continue
+        if run and move.after.tool != run[-1].after.tool:
+            flush()
+        # Cooling does not need geometry or relative-E conversion. Start/end
+        # purges may use absolute extrusion outside the generated region.
+        if (move.delta_e <= 0 or None in (move.before.x, move.before.y, move.after.x, move.after.y)
+                or (move.command not in ('G2', 'G3') and
+                    (move.before.x, move.before.y) == (move.after.x, move.after.y))):
+            continue
+        if move.index in generated or (layer, move.after.tool) in targets:
+            run.append(move)
+        else:
+            flush()
+    flush()
+    for first, last in reversed(windows):
+        channel = first.before.default_fan
+        channels = [channel]
+        if channel == 1 or has_aux:
+            channels.append(2)
+        # Default-fan aliases are resolved by the same firmware discriminator
+        # as the parser. Never change chamber fans or tool/temperature commands.
+        body = []
+        for line in lines[first.index:last.index + 1]:
+            cmd, words = command(line)
+            fan = int(words.get('P', channel))
+            if cmd in ('M106', 'M107') and fan in channels:
+                body.append(f'M106 P{fan} S255\n')
+            else:
+                body.append(line)
+        restore = dict(last.after.modal)
+        start = ['; Arc cooling: 100%\n'] + [f'M106 P{fan} S255\n' for fan in channels]
+        end = [restore.get(f'fan:{fan}', f'M106 P{fan} S0\n') for fan in channels]
+        lines[first.index:last.index + 1] = start + body + end
+    return lines
+
+
 def process_removable(text, cfg, resolved, cancelled):
     """Conservative detachable floor: insert above layer n-2, before layer n-1 exists.
 
@@ -385,7 +449,9 @@ def process_removable(text, cfg, resolved, cancelled):
             if any(m.after.z is None or m.after.z>floor_z for g in base_features for m in g.moves if segment(m) is not None): raise ValueError('Earlier layer rises into removable floor')
             if abs(state.z-(target_z-2*h))>1e-4 or floor_z<=state.z: raise ValueError('No vertical clearance for removable floor')
             support=layer_shape(base_features,width);current=layer_shape(by_layer[f.layer],width)
-            region=bridge_region([segment(m) for m in moves],current,width,p['nozzle_diameter']*cfg['arc_spacing_nozzle_ratio'],cfg['wall_overlap_mm'])
+            spacing=p['nozzle_diameter']*cfg['arc_spacing_nozzle_ratio']
+            wave=cfg['overhang_mode']=='wave'
+            region=bridge_region([segment(m) for m in moves],current,width,spacing if wave else max(p['nozzle_diameter'],spacing),cfg['wall_overlap_mm'],protect_outer=not wave)
             arcs=[];cover=[]
             for poly in polygons(region):
                 if poly.difference(support).area<cfg['minimum_area_mm2']: raise ValueError('Removable region is too small or already supported')
@@ -422,6 +488,7 @@ def process_removable(text, cfg, resolved, cancelled):
     for index,body in sorted(edits,key=lambda item:item[0],reverse=True): lines[index:index]=body
     lines=''.join(lines).splitlines(keepends=True)
     if cfg['upper_slowdown_layers']: lines,report['retimed_features']=try_upper_slowdown(lines,cfg,cancelled,resolved,report)
+    lines=full_arc_cooling(lines,cfg,cancelled)
     report['time_change_s']=update_time_estimates(text.splitlines(keepends=True),lines)
     try:
         report['preview']=export_preview(records,cfg,lines,cancelled)

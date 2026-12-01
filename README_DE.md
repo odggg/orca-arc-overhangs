@@ -1,5 +1,5 @@
 # Arc Overhang fuer OrcaSlicer 2.5
-Version 0.4.9  -  30.11.2026  -  experimentell
+Version 0.4.10  -  01.12.2026  -  experimentell
 
 Der Wave-Modus (neu in 0.3.0) ist in README.md (Englisch) beschrieben.
 
@@ -7,8 +7,19 @@ Portierung von https://github.com/Kelsch/arc-overhang-orcaslicer-integration
 auf Orcas natives Python-Pluginsystem. Grundlage ist der konzentrische
 Arc-Algorithmus von Steven McCulloch, Nicolai Wachenschwan und Kelsch.
 
+**Full Arc cooling** ist standardmaessig aktiv, auch bei aelteren gespeicherten
+Profilen: 100 % Bauteilluefter auf Arc-Schichten und den naechsten zwei Schichten
+mit demselben Werkzeug. Bei Bambu laeuft auch der Zusatzluefter (P2) mit 100 %;
+bei anderer Firmware muss ein P2-Befehl vorhanden sein. Der Gehaeuseluefter bleibt
+unveraendert. Danach gilt wieder die urspruengliche Kuehlung. Fuer eigene
+Materialkuehlung laesst sich Full Arc cooling ausschalten. Wave hat eigene Regler.
+
+Die Arc-Wandueberlappung bleibt vor sichtbaren Aussen- und Lochwaenden begrenzt,
+auch bei grossen Werten. Nach dem Update neu slicen; vorhandene Druckdateien
+werden durch die Installation nicht veraendert.
+
 ## Installation
-1. Die Datei **orca_arc_overhang-0.4.9-py3-none-any.whl** aus dem GitHub-Release herunterladen.
+1. Die Datei **orca_arc_overhang-0.4.10-py3-none-any.whl** aus dem GitHub-Release herunterladen.
 2. In OrcaSlicer 2.5 das Menue **Plugins** oeffnen.
 3. **Install local plugin** waehlen und die heruntergeladene WHL installieren.
    Nur eine Variante des Plugins aktivieren.

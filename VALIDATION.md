@@ -1,3 +1,19 @@
+# Arc cooling and wall anchoring — 0.4.10 (2026-12-01)
+
+Full cooling is checked with zero-valued legacy overrides, both scheduling modes,
+part-fan aliases, auxiliary/chamber separation, two follow-up layers, opt-out,
+Wave mode, tool changes, absolute-extrusion startup, and cancellation.
+Geometry checks include exposed hole walls, large overlap, and emitted paths at
+small spacing using the full nozzle footprint rather than the spacing radius.
+Arc G-code baselines changed intentionally; Wave baselines remain unchanged.
+
+A private five-layer excerpt of the reported CrushJar file was checked locally:
+2,654 extrusion moves on the Arc layer and 135 / 192 moves on the following
+layers retain full part and auxiliary cooling. Adjacent-layer cooling, motion,
+nozzle temperature and chamber-fan commands are unchanged. This validates the
+cooling pass against the existing file; it is not a new native Orca slice or a
+physical print test. Visible surface quality still needs a print check.
+
 # Community fixes — 0.4.9 (2026-11-30)
 
 Synthetic Bambu fan-state checks cover both aliases, Arc/Wave, every print order,

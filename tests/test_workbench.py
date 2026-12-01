@@ -89,7 +89,7 @@ class WorkbenchTests(unittest.TestCase):
         second=second.replace('G1 Z0.4','G1 Z0.6')
         return header+'; CHANGE_LAYER\n'+first+'; CHANGE_LAYER\n'+middle+'; CHANGE_LAYER\n'+second
     def test_removable_keeps_original_bridge_and_restores_state(self):
-        source=self.removable_fixture()
+        source='M106 S0\nM106 P2 S0\n'+self.removable_fixture()+'G1 ; final state probe\n'
         out,report=a.process_text(source,{'support_mode':'removable','minimum_coverage_percent':80})
         self.assertEqual(report['removable_floors'],1,report['skip_reasons'])
         self.assertIn('G1 X29.5 Y10.5 E0.15 F1200',out)
@@ -150,7 +150,7 @@ class WorkbenchTests(unittest.TestCase):
         self.assertTrue(all(abs(math.hypot(m.after.x,m.after.y)-1)<.011 for m in t0))
         self.assertTrue(all(m.after.feed==3000 and m.command=='G3' for m in t1))
     def test_refinements_integrate_with_both_schedules_and_engines(self):
-        source=fixture()
+        source='M106 S0\nM106 P2 S0\n'+fixture()+'G1 ; final state probe\n'
         original=a.parse(source.splitlines(True))[-1].moves[-1].after
         for mode in ('arc','wave'):
             for order in ('layer_tail','slicer'):

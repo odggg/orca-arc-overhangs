@@ -1,7 +1,8 @@
-VERSION = "0.4.9"
+VERSION = "0.4.10"
 MARKER = "; ARC_OVERHANG_PLUGIN:"
 DEFAULTS = {
     "enabled": True,
+    "arc_full_cooling": True,
     "support_mode": "integrated",
     "peel_gap_mm": 0.1,
     "upper_slowdown_layers": 0,
@@ -643,19 +644,21 @@ def anchor_arc_paths(paths, support, arc_width, wall_width, cancelled=lambda: Fa
         printed = unary_union((printed, path.buffer(arc_width * 0.5)))
     return ordered
 
-def bridge_region(segments, current, wall_width, arc_width, wall_overlap):
-    """Expand bridge material toward every current-layer wall for anchoring."""
+def bridge_region(segments, current, wall_width, arc_width, wall_overlap, protect_outer=True):
+    """Allow inner-wall anchoring without entering exposed perimeter beads."""
     strokes = [line.buffer(wall_width * 0.6)
                for line in segments if line is not None and not line.is_empty]
     if not strokes:
         return GeometryCollection()
     region = unary_union(strokes).buffer(wall_overlap)
-    clearance = max(0.0, (wall_width + arc_width) * 0.5 - wall_overlap)
-    # At positive anchoring, the buffered bridge region may reach inner wall
-    # rings as far as the configured distance. Keep the cap at the full wall
-    # footprint so the arcs cannot wander outside the printed model outline.
-    wall_limit = current.buffer(wall_width * 0.5) if wall_overlap >= (wall_width + arc_width) * 0.5 \
-        else current.buffer(-clearance)
+    # current follows outer-wall centre lines, including hole contours. Reserve
+    # the outer bead AND half the deposited Arc bead, irrespective of overlap.
+    # Large overlaps may reach multiple inner walls, never the exposed wall.
+    clearance = (wall_width + arc_width) * 0.5 + 0.01
+    wall_limit = current.buffer(-clearance)
+    if not protect_outer:  # Retain the separate Wave anchoring behaviour.
+        clearance = max(0.0, (wall_width + arc_width) * 0.5 - wall_overlap)
+        wall_limit = current.buffer(wall_width * 0.5) if wall_overlap >= (wall_width + arc_width) * 0.5 else current.buffer(-clearance)
     return region.intersection(wall_limit)
 
 def fill_polygon(poly, support, cfg, printer, cancelled):
@@ -1921,7 +1924,9 @@ def process_text(text, overrides=None, resolved=None, cancelled=lambda: False):
                 continue
             # Only real extrusion segments form the region; travel moves cannot join islands.
             arc_width = printer["nozzle_diameter"] * cfg["arc_spacing_nozzle_ratio"]
-            region = bridge_region([segment(m) for m in moves], current, width, arc_width, cfg["wall_overlap_mm"])
+            region = bridge_region([segment(m) for m in moves], current, width,
+                                   arc_width if wave_mode else max(arc_width, printer["nozzle_diameter"]),
+                                   cfg["wall_overlap_mm"], protect_outer=not wave_mode)
             pieces = polygons(region)
             arcs = []
             coverages = []
@@ -2099,6 +2104,7 @@ def process_text(text, overrides=None, resolved=None, cancelled=lambda: False):
     if cfg["upper_slowdown_layers"]:
         lines, count = try_upper_slowdown(lines, cfg, cancelled, resolved, report)
         report["retimed_features"] += count
+    lines = full_arc_cooling(lines, cfg, cancelled)
     report["time_change_s"] = update_time_estimates(text.splitlines(keepends=True), lines)
     try:
         report["preview"] = export_preview(preview_records, cfg, lines, cancelled)
@@ -2309,6 +2315,7 @@ def config_page(as_tab=False):
         ("minimum_arc_speed_mm_s", "Minimum arc speed", "mm/s"),
         ("arc_spacing_nozzle_ratio", "Arc spacing / nozzle diameter", "Factor"),
         ("wall_overlap_mm", "Inner wall overlap", "mm"),
+        ("arc_full_cooling", "Full Arc cooling", "bool"),
         ("arc_center_offset_mm", "Arc center offset", "mm"),
         ("max_radius_mm", "Maximum radius", "mm"),
         ("flow_multiplier", "Arc flow", "Factor"),
@@ -2408,7 +2415,9 @@ def config_page(as_tab=False):
         elif key == "arc_spacing_nozzle_ratio":
             hint = "Distance between paths as a nozzle factor. 0.5 with a 0.4 mm nozzle means 0.2 mm spacing."
         elif key == "wall_overlap_mm":
-            hint = "How far support can reach into the wall region. Can extend across multiple wall lines; 0 adds no overlap."
+            hint = "Extend anchoring into inner walls. In Arc mode, exposed walls, including hole walls, stay protected even at large values. 0 adds no overlap."
+        elif key == "arc_full_cooling":
+            hint = "100% part cooling on Arc layers and the next two layers on the same tool. Bambu auxiliary cooling also runs at 100%; other printers need an existing P2 fan command. Overrides other Arc fan settings. Original cooling resumes afterwards."
         row = (f'<div class="field" data-field="{key}"><label for="{key}">{escape(label)}</label>{control}'
                f'<p class="field-help" id="help-{key}">{escape(hint)}</p></div>')
         group = "anchor_quick" if key == "wall_overlap_mm" else section + "_quick" if key in quick else section
