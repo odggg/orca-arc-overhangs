@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Stop reading slice files or requesting preview access when Arc Overhang is not selected in the process or is disabled.
+- Clear pending preview retries after deselecting the plugin.
+
 ## 0.4.9 - 2026-11-30
 
 - Keep Bambu part cooling consistent when G-code mixes `M106` and `M106 P1`.

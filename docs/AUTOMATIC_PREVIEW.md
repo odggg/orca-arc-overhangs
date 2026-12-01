@@ -11,6 +11,13 @@ pipeline callbacks; no live slicing-graph references are retained.
 
 ## File access
 
+Orca remembers approved read targets automatically; the plugin cannot add a
+checkbox to Orca's permission dialog. Since 0.4.2 the declaration below covers
+the entire model-cache tree on hosts supporting directory-tree grants (including
+Orca 2.5.0). Approving just one temporary G-code path in an older plugin does not
+approve the next project's different path. Reinstalling or updating a plugin can
+require a new approval. No plugin code edits Orca's saved permissions.
+
 During plugin registration, builds with `orca.request_permissions` ask for
 read-only access to `<system temp>/orcaslicer_model/*`, where Orca 2.5 stores its
 model backups and internal slice files. The request does not include write,
@@ -25,7 +32,17 @@ read. A changed model, plate, preset, configuration or slice invalidates the
 pending request. If prompts were suppressed, review read access in Orca's
 Plugins dialog, then retry. The preview leaves the source file unchanged.
 
+Lifecycle events are broadcast to loaded capabilities, including unselected
+pipelines. Before reading a slice, Arc Overhang now checks both the exact process
+pipeline selection and its own Enabled setting. Deselection discards pending
+permission retries and clears stale preview data. If the host cannot provide
+the selection, automatic preview reads are skipped. Explicit selected-pipeline
+execution remains available, but a disabled capability returns before opening
+the G-code even during postprocessing. Registration's one-time permission
+declaration is separate from these slice callbacks.
+
 Source: [Orca 2.5 permission registration](https://github.com/OrcaSlicer/OrcaSlicer/blob/v2.5.0/src/slic3r/plugin/PythonPluginBridge.cpp),
+[saved permissions and directory-tree matching](https://github.com/OrcaSlicer/OrcaSlicer/blob/v2.5.0/src/slic3r/plugin/PluginAuditManager.cpp),
 [model-cache layout](https://github.com/OrcaSlicer/OrcaSlicer/blob/v2.5.0/src/libslic3r/Model.cpp).
 
 The declaration, denied-read/retry path and stale-request rejection are covered

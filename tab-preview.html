@@ -531,7 +531,7 @@ function renderSliceState(state) {
     calculating:'Calculating Arc/Wave paths…',stale:'Model or settings changed. Slice again to update the preview.',
     cancelled:'Slicing stopped. Slice again to generate a preview.',failed:'Preview unavailable. Check the message below.',
     permission:'File access is needed. Click Allow access / retry preview and approve the request in Orca.',
-    unavailable:'No preview is available for this slice. Slice the model again.',disabled:'Enable Arc Overhang and slice your model.'};
+    unavailable:'No preview is available for this slice. Slice the model again.',disabled:'Select Arc Overhang in the process slicing pipeline, enable it, then slice your model.'};
   const noBridges=state==='ready' && lastReport?.bridge_features===0;
   text('preview-empty-title',state==='ready'?(noBridges?'No bridge fill in this slice':'No eligible overhangs'):state==='calculating'?'Building your preview':state==='slicing'?'Slicing your model':state==='stale'?'Ready to slice again':'Slice preview');
   text('preview-empty-message',messages[state] || (noBridges

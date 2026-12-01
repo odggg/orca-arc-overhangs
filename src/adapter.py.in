@@ -2557,6 +2557,27 @@ def page_preset_context():
             "pipeline": preset.config_value("slicing_pipeline_plugin")}
 
 
+def pipeline_names(value):
+    """Decode Orca's ConfigOptionStrings without substring matching."""
+    if not isinstance(value, str):
+        return []
+    tokens = re.findall(r'"(?:\\.|[^"\\])*"|[^;]+', value)
+    return [json.loads(token.strip()) if token.strip().startswith('"') else token.strip()
+            for token in tokens if token.strip()]
+
+
+def process_pipeline_selected(capability):
+    """Copy the selection from the host; never retain its preset views."""
+    bundle = getattr(getattr(orca, "host", None), "preset_bundle", None)
+    if not callable(bundle):
+        return False  # No evidence this global lifecycle event belongs to us.
+    try:
+        value = bundle().current_process_preset().config_value("slicing_pipeline_plugin")
+        return capability.get_name() in pipeline_names(value)
+    except Exception:
+        return False
+
+
 def save_page_preset(capability, requested, expected_context=None, expected_config=None):
     """Use Orca's setting-change path: sidebar refresh, preset dirty, slice invalidation."""
     context = page_preset_context()
@@ -2568,9 +2589,7 @@ def save_page_preset(capability, requested, expected_context=None, expected_conf
     if expected_config is not None and effective != expected_config:
         raise ValueError("Settings changed in the sidebar. Reload settings before applying edits.")
     # The selection is a ConfigOptionStrings value, not a substring match.
-    pipeline = re.findall(r'"(?:\\.|[^"\\])*"|[^;]+', context["pipeline"] or "")
-    names = [json.loads(value) if value.startswith('"') else value for value in pipeline]
-    if capability.get_name() not in names:
+    if capability.get_name() not in pipeline_names(context["pipeline"]):
         raise ValueError("Select Arc Overhang in the process slicing pipeline first.")
     host = orca.host
     preset = host.preset_bundle().current_process_preset()
@@ -2621,7 +2640,18 @@ if orca is not None:
             self._pending_preview = None
             publish_preview(None, "stale")
 
+        def disable_preview(self):
+            global _preview_generation
+            _preview_generation += 1
+            self._pending_preview = None
+            self._slice_resolved = None
+            if _preview_state != "disabled" or _last_report is not None:
+                publish_preview(None, "disabled")
+
         def calculate_preview(self, path, cfg, generation, resolved):
+            if not cfg["enabled"] or not process_pipeline_selected(self):
+                self.disable_preview()
+                return
             self._pending_preview = None
             try:
                 publish_preview(None, "calculating")
@@ -2639,6 +2669,9 @@ if orca is not None:
                     publish_preview({"error": str(error)}, "failed")
 
         def retry_preview(self, revision):
+            if not configuration(json.loads(self.get_config() or "{}"))["enabled"] or not process_pipeline_selected(self):
+                self.disable_preview()
+                raise ValueError("Select and enable Arc Overhang in the process slicing pipeline before retrying.")
             pending = getattr(self, "_pending_preview", None)
             if revision != _preview_revision or pending is None:
                 raise ValueError("The preview changed. Refresh it before retrying.")
@@ -2657,6 +2690,18 @@ if orca is not None:
                 return
             def is_event(name):
                 return event == getattr(events, name, None)
+            if not process_pipeline_selected(self):
+                self.disable_preview()
+                return
+            try:
+                raw = json.loads(self.get_config() or "{}")
+                enabled = raw.get("enabled", True)
+            except Exception as error:
+                publish_preview({"error": str(error)}, "failed")
+                return
+            if not enabled:
+                self.disable_preview()
+                return
             if is_event("SliceStarted"):
                 _preview_generation += 1
                 self._pending_preview = None
@@ -2704,12 +2749,21 @@ if orca is not None:
 
         def execute(self, ctx):
             global _last_report
+            # The host invokes execute only for a selected pipeline. A disabled
+            # capability must still return before process_file opens the G-code.
+            try:
+                raw = json.loads(self.get_config() or "{}")
+                if isinstance(raw, dict) and raw.get("enabled") is False:
+                    self.disable_preview()
+                    return orca.ExecutionResult.skipped("Arc Overhang is disabled; G-code unchanged.")
+                cfg = configuration(raw)
+            except Exception as error:
+                return orca.ExecutionResult.failure(orca.PluginResult.FatalError, "Arc Overhang: " + str(error))
             if ctx.step != orca.slicing.Step.psGCodePostProcess:
                 if hasattr(ctx, "config_value"):
                     self._slice_resolved = {key: ctx.config_value(key) for key in CONFIG_KEYS}
                 return orca.ExecutionResult.skipped("Arc Overhang runs at psGCodePostProcess.")
             try:
-                cfg = json.loads(self.get_config() or "{}")
                 resolved = {key: ctx.config_value(key) for key in CONFIG_KEYS}
                 report = process_file(ctx.gcode_path, cfg, resolved, ctx.cancelled)
                 self._pending_preview = None
@@ -2752,6 +2806,8 @@ if orca is not None:
                 if hasattr(self, "_observed_context") and self._observed_context != context:
                     capability.invalidate_preview()
                 self._observed_context = context
+                if not effective["enabled"] or not process_pipeline_selected(capability):
+                    capability.disable_preview()
                 if action == "retry_preview":
                     query = data.get("config") or {}
                     capability.retry_preview(query.get("revision"))
