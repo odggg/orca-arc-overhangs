@@ -57,6 +57,11 @@ class ArcCoolingTests(unittest.TestCase):
         for layer, inside, fans in physical_fans(output, 0)[0]:
             if layer in (0, 1, 2): self.assertEqual(fans[0], 255)
 
+    def test_other_m106_parameters_and_comments_are_preserved(self):
+        source = cooling_fixture().replace('M107\nG1 X2', 'M106 P1 S0 B10 ; fan ramp\nG1 X2')
+        output = ''.join(a.full_arc_cooling(source.splitlines(True), a.configuration({})))
+        self.assertIn('M106 P1 S255 B10 ; fan ramp\n', output)
+
     def test_wave_opt_out_and_files_without_arcs_are_unchanged(self):
         lines = cooling_fixture().splitlines(True)
         for config in ({'arc_full_cooling': False}, {'overhang_mode': 'wave'}):

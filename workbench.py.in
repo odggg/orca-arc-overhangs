@@ -404,7 +404,15 @@ def full_arc_cooling(lines, cfg, cancelled=lambda: False):
             cmd, words = command(line)
             fan = int(words.get('P', channel))
             if cmd in ('M106', 'M107') and fan in channels:
-                body.append(f'M106 P{fan} S255\n')
+                # Preserve other fan parameters and comments (e.g. firmware
+                # inversion/ramp settings); only override the requested speed.
+                if cmd == 'M106':
+                    code, sep, comment = line.partition(';')
+                    code, changed = re.subn(r'[Ss]\s*' + NUMBER, 'S255', code.rstrip())
+                    if not changed: code += ' S255'
+                    body.append(code + (' ;' + comment.rstrip('\r\n') if sep else '') + '\n')
+                else:
+                    body.append(f'M106 P{fan} S255\n')
             else:
                 body.append(line)
         restore = dict(last.after.modal)
