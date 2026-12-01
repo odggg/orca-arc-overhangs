@@ -1,4 +1,4 @@
-VERSION = "0.4.10"
+VERSION = "0.4.11"
 MARKER = "; ARC_OVERHANG_PLUGIN:"
 DEFAULTS = {
     "enabled": True,
@@ -2315,7 +2315,7 @@ def config_page(as_tab=False):
         ("minimum_arc_speed_mm_s", "Minimum arc speed", "mm/s"),
         ("arc_spacing_nozzle_ratio", "Arc spacing / nozzle diameter", "Factor"),
         ("wall_overlap_mm", "Inner wall overlap", "mm"),
-        ("arc_full_cooling", "Full Arc cooling", "bool"),
+        ("arc_full_cooling", "Full Arc cooling (100%)", "bool"),
         ("arc_center_offset_mm", "Arc center offset", "mm"),
         ("max_radius_mm", "Maximum radius", "mm"),
         ("flow_multiplier", "Arc flow", "Factor"),
@@ -2394,7 +2394,7 @@ def config_page(as_tab=False):
              for source, (target, _) in WAVE_IMPORT.items()}
     quick = {"arc_speed_mm_s", "arc_spacing_nozzle_ratio", "wall_overlap_mm",
              "wave_speed_mm_s", "wave_line_spacing_mm", "wave_flow_mm3_per_mm"}
-    groups = {name: [] for name in ("arc_quick", "wave_quick", "anchor_quick", "arc", "wave", "floor", "shared")}
+    groups = {name: [] for name in ("arc_quick", "wave_quick", "anchor_quick", "cooling_quick", "arc", "wave", "floor", "shared")}
     section = "arc"
     for key, label, unit in fields:
         if key is None:
@@ -2417,10 +2417,10 @@ def config_page(as_tab=False):
         elif key == "wall_overlap_mm":
             hint = "Extend anchoring into inner walls. In Arc mode, exposed walls, including hole walls, stay protected even at large values. 0 adds no overlap."
         elif key == "arc_full_cooling":
-            hint = "100% part cooling on Arc layers and the next two layers on the same tool. Bambu auxiliary cooling also runs at 100%; other printers need an existing P2 fan command. Overrides other Arc fan settings. Original cooling resumes afterwards."
+            hint = "Runs part and supported auxiliary fans at 100% on Arc layers and the next two layers for the same tool. Overrides other Arc fan settings. Normal cooling resumes afterwards."
         row = (f'<div class="field" data-field="{key}"><label for="{key}">{escape(label)}</label>{control}'
                f'<p class="field-help" id="help-{key}">{escape(hint)}</p></div>')
-        group = "anchor_quick" if key == "wall_overlap_mm" else section + "_quick" if key in quick else section
+        group = "cooling_quick" if key == "arc_full_cooling" else "anchor_quick" if key == "wall_overlap_mm" else section + "_quick" if key in quick else section
         groups[group].append(row)
     # Retain the legacy ratio setting in the expert controls as well: no saved
     # configuration key silently disappears when the UI is simplified.

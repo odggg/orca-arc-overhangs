@@ -52,3 +52,5 @@ html[data-orca-theme=dark],html[data-theme=dark]{color-scheme:dark}html[data-orc
 
 .plot:has(#preview-timeline:not([open])) #export-drawing{padding-bottom:65px}
 .app-shell:has(.export-panel:not([hidden])) .save-bar{position:static}
+
+.anchor-settings{margin-top:18px}.anchor-settings h3{font-size:14px}.anchor-settings .field:last-child{border-bottom:0}

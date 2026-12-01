@@ -35,5 +35,5 @@ jobs:
       - run: pnpm test:ui
       - uses: actions/upload-artifact@v4
         with:
-          name: arc-overhang-v0.4.10
-          path: Arc_Overhang_OrcaSlicer_2.5_v0.4.10.zip
+          name: arc-overhang-v0.4.11
+          path: Arc_Overhang_OrcaSlicer_2.5_v0.4.11.zip
