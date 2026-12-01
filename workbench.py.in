@@ -97,6 +97,11 @@ def emit_refined_arcs(arcs, before, after, cfg, printer, restore, pre, post, sup
         nominal *= 1 - (1 - cfg['far_speed_percent'] / 100) * distances[i] / max(furthest,1e-9)
         if printer.get('max_volumetric_speed'):
             nominal = min(nominal, printer['max_volumetric_speed'] / (volume * flow * printer['filament_flow_ratio']))
+        path_e = e_ratio * flow
+        if not wave and arc.geom_type == "LinearRing":
+            out.append("; Rim anchor ring\n")
+            nominal = min(nominal, 5.0)
+            path_e = anchor_filament_per_mm(printer)
         coords = list(arc.coords)
         retract_travel(coords[0], True)
         out.append(f'; Arc {i+1}\nG1 F{nominal*60:.2f}\n')
@@ -112,11 +117,11 @@ def emit_refined_arcs(arcs, before, after, cfg, printer, restore, pre, post, sup
             if 1e-9 < printed_length < length - 1e-9:
                 q = tuple(a[j] + (b[j]-a[j])*printed_length/length for j in (0,1))
                 ink.append(LineString([a,q]))
-                out.append(f'G1 X{q[0]:.5f} Y{q[1]:.5f} E{printed_length*e_ratio*flow:.7f}\n')
+                out.append(f'G1 X{q[0]:.5f} Y{q[1]:.5f} E{printed_length*path_e:.7f}\n')
                 out.append(f'G1 X{b[0]:.5f} Y{b[1]:.5f}\n')
             else:
                 if printed_length > 0: ink.append(LineString([a,b]))
-                extrusion = f' E{printed_length*e_ratio*flow:.7f}' if printed_length > 0 else ''
+                extrusion = f' E{printed_length*path_e:.7f}' if printed_length > 0 else ''
                 out.append(f'G1 X{b[0]:.5f} Y{b[1]:.5f}{extrusion}\n')
             walked += length
         cooling=max(0,cfg['path_cooling_s']-arc.length/max(nominal,1e-9))
@@ -392,32 +397,55 @@ def full_arc_cooling(lines, cfg, cancelled=lambda: False):
         else:
             flush()
     flush()
+    name = cfg['arc_klipper_aux_name']
+    named_commands = {}
+    if name:
+        for i, line in enumerate(lines):
+            tokens = line.partition(';')[0].split()
+            if tokens and tokens[0].upper() == 'SET_FAN_SPEED':
+                args = {key.upper(): value for token in tokens[1:] if '=' in token
+                        for key, value in [token.split('=', 1)]}
+                if args.get('FAN') == name:
+                    named_commands[i] = line
     for first, last in reversed(windows):
         channel = first.before.default_fan
-        channels = [channel]
-        if channel == 1 or has_aux:
-            channels.append(2)
+        speeds = {channel: round(255 * cfg["arc_part_percent"] / 100)}
+        mapping = cfg["arc_aux_channel"]
+        aux = 2 if mapping == "auto" and (channel == 1 or has_aux) else None
+        if mapping.startswith("P"):
+            aux = int(mapping[1:])
+        if not name and aux is not None and aux != channel:
+            speeds[aux] = round(255 * cfg["arc_aux_percent"] / 100)
         # Default-fan aliases are resolved by the same firmware discriminator
         # as the parser. Never change chamber fans or tool/temperature commands.
         body = []
-        for line in lines[first.index:last.index + 1]:
+        named_speed = f'SET_FAN_SPEED FAN={name} SPEED={cfg["arc_aux_percent"]/100:g}\n'
+        for index in range(first.index, last.index + 1):
+            line = lines[index]
+            if index in named_commands:
+                body.append(named_speed)
+                continue
             cmd, words = command(line)
             fan = int(words.get('P', channel))
-            if cmd in ('M106', 'M107') and fan in channels:
+            if cmd in ('M106', 'M107') and fan in speeds:
                 # Preserve other fan parameters and comments (e.g. firmware
                 # inversion/ramp settings); only override the requested speed.
                 if cmd == 'M106':
                     code, sep, comment = line.partition(';')
-                    code, changed = re.subn(r'[Ss]\s*' + NUMBER, 'S255', code.rstrip())
-                    if not changed: code += ' S255'
+                    code, changed = re.subn(r'[Ss]\s*' + NUMBER, f'S{speeds[fan]}', code.rstrip())
+                    if not changed: code += f' S{speeds[fan]}'
                     body.append(code + (' ;' + comment.rstrip('\r\n') if sep else '') + '\n')
                 else:
-                    body.append(f'M106 P{fan} S255\n')
+                    body.append(f'M106 P{fan} S{speeds[fan]}\n')
             else:
                 body.append(line)
         restore = dict(last.after.modal)
-        start = ['; Arc cooling: 100%\n'] + [f'M106 P{fan} S255\n' for fan in channels]
-        end = [restore.get(f'fan:{fan}', f'M106 P{fan} S0\n') for fan in channels]
+        start = ['; Arc cooling: 100%\n' if all(v == 255 for v in speeds.values()) else '; Arc cooling\n'] + [f'M106 P{fan} S{speed}\n' for fan, speed in speeds.items()]
+        end = [restore.get(f'fan:{fan}', f'M106 P{fan} S0\n') for fan in speeds]
+        if name:
+            start.append(named_speed)
+            previous = next((line for i, line in reversed(named_commands.items()) if i <= last.index), None)
+            end.append(previous or f'SET_FAN_SPEED FAN={name} SPEED=0\n')
         lines[first.index:last.index + 1] = start + body + end
     return lines
 

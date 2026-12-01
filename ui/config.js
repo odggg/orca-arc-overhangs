@@ -30,6 +30,7 @@ function renderState() {
   const wave=$('overhang_mode')?.value==='wave';
   for(const section of all('[data-mode]')) section.hidden=section.dataset.mode!==(wave?'wave':'arc');
   text('mode-note',wave?'Offset fronts grow from the supported edge. Wave mode is experimental.':'Concentric paths connect to the previous layer and extend into the overhang.');
+  text('arc-cooling-status',$('arc_full_cooling')?.checked?'Fan speeds for Arc layers and the next two layers.':'Using profile cooling. Edit either percentage to apply Arc cooling.');
   const removable=$('support_mode')?.value==='removable';
   for(const key of ['print_order','next_layer_pattern'])if($(key))$(key).disabled=readonly()||removable;
   const slicer=$('print_order')?.value==='slicer';
@@ -284,7 +285,7 @@ async function saveSettings(automatic=false){
   for(const key of fields) {
     $(key)?.removeAttribute?.('aria-invalid');
     if(typeof values[key]==='number' && (!Number.isFinite(values[key]) || $(key)?.value==='')) { rejectValue(key,'Please enter a valid number for '+key+'.'); return; }
-    if($(key)?.checkValidity && !$(key).checkValidity()) { rejectValue(key,$(key).validationMessage); return; }
+    if($(key)?.checkValidity && !$(key).checkValidity() && !($(key).step?.startsWith('0.') && $(key).validity?.stepMismatch && Number.isFinite(values[key]) && !$(key).validity.rangeOverflow && !$(key).validity.rangeUnderflow)) { rejectValue(key,$(key).validationMessage); return; }
   }
   if(values.minimum_arc_speed_mm_s>values.arc_speed_mm_s) { rejectValue('minimum_arc_speed_mm_s','Minimum speed must not exceed maximum arc speed.'); return; }
   if(values.z_min_mm>values.z_max_mm) { rejectValue('z_min_mm','Invalid Z range.'); return; }
@@ -361,8 +362,8 @@ $('import').onclick=()=>{
   status.textContent=(settingsBridge.canSync===true?`Imported ${count} settings; applying to the active process…`:`Imported ${count} settings; press Save to keep them.`)+(ignored.length?' No equivalent for: '+ignored.join(', ')+'.':'');
 };
 $('refresh').onclick=()=>initialize(true);
-$('settings').addEventListener('input',event=>{if(fields.includes(event.target.id)) remember();});
-$('settings').addEventListener('change',event=>{if(fields.includes(event.target.id)) remember();});
+$('settings').addEventListener('input',event=>{if(['arc_part_percent','arc_aux_percent'].includes(event.target.id)) $('arc_full_cooling').checked=true; if(fields.includes(event.target.id)) remember();});
+$('settings').addEventListener('change',event=>{if(['arc_part_percent','arc_aux_percent'].includes(event.target.id)) $('arc_full_cooling').checked=true; if(fields.includes(event.target.id)) remember();});
 for(const button of all('[data-view]')) button.onclick=()=>selectView(button.dataset.view);
 if($('open-guide')) $('open-guide').onclick=()=>selectView('guide');
 if($('open-tuning')) $('open-tuning').onclick=()=>selectView('tuning');
