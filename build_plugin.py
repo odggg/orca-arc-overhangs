@@ -41,7 +41,7 @@ header = '''# /// script
 # name = "Arc Overhang"
 # description = "Concentric arc overhangs for OrcaSlicer 2.5. GPL-3.0; based on Kelsch, Nicolai Wachenschwan and Steven McCulloch."
 # author = "Kelsch / Nicolai Wachenschwan / Steven McCulloch; Orca 2.5 adaptation"
-# version = "0.4.11"
+# version = "1.0.0"
 # ///
 """Arc Overhang for OrcaSlicer 2.5. Modified 2026-10-24.
 GPL-3.0, no warranty. See LICENSE in the source distribution.
@@ -73,7 +73,8 @@ adapter = (ROOT / 'adapter.py.in').read_text(encoding='utf-8')
 extensions = (ROOT / 'workbench.py.in').read_text(encoding='utf-8')
 template = (ROOT / 'ui/config.html').read_text(encoding='utf-8')
 styles = (ROOT / 'ui/styles.css').read_text(encoding='utf-8')
-script = (ROOT / 'ui/config.js').read_text(encoding='utf-8') + '\n' + (ROOT / 'ui/workbench.js').read_text(encoding='utf-8')
+script = '\n'.join((ROOT / 'ui' / filename).read_text(encoding='utf-8')
+                   for filename in ('config.js', 'workbench.js', 'field-help.js'))
 template = template.replace('__STYLES__', styles).replace('__SCRIPT__', script)
 source = header + geometry + '\n\n' + extensions + '\n\nUI_TEMPLATE = ' + repr(template) + '\n\n' + adapter
 (out / 'arc_overhang.py').write_text(source, encoding='utf-8', newline='\n')

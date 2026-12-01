@@ -62,6 +62,37 @@ class ArcCoolingTests(unittest.TestCase):
         output = ''.join(a.full_arc_cooling(source.splitlines(True), a.configuration({})))
         self.assertIn('M106 P1 S255 B10 ; fan ramp\n', output)
 
+    def test_independent_percentages_on_non_bambu_channel(self):
+        source = cooling_fixture(False).replace('M106 S80', 'M106 P4 S120\nM106 S80')
+        cfg = a.configuration({'arc_part_percent': 60, 'arc_aux_percent': 20, 'arc_aux_channel': 'P4'})
+        samples, final = physical_fans(''.join(a.full_arc_cooling(source.splitlines(True), cfg)), 0)
+        self.assertTrue(all((s[0], s[4]) == (153, 51) for layer, _, s in samples if layer < 3))
+        self.assertEqual(final, physical_fans(source, 0)[1])
+
+    def test_named_klipper_fan_is_restored(self):
+        source = cooling_fixture(False).replace('M106 S80', 'SET_FAN_SPEED FAN=side SPEED=0.2\nM106 S80')
+        cfg = a.configuration({'arc_aux_percent': 75, 'arc_klipper_aux_name': 'side'})
+        result = ''.join(a.full_arc_cooling(source.splitlines(True), cfg))
+        self.assertIn('SET_FAN_SPEED FAN=side SPEED=0.75', result)
+        self.assertEqual(result.count('SET_FAN_SPEED FAN=side SPEED=0.2'), 2)
+        self.assertNotIn('M106 P2', result)
+
+    def test_two_rings_lead_enclosed_roof_only(self):
+        roof = a.Point(0, 0).buffer(10.4)
+        hole = a.Point(0, 0).buffer(10)
+        rim = roof.buffer(2).difference(hole)
+        cfg = a.configuration({})
+        printer = a.printer_settings(fixture().splitlines())
+        paths, coverage = a.fill_polygon(roof, rim, cfg, printer, lambda:False)
+        self.assertGreaterEqual(coverage, 90)
+        self.assertEqual([p.geom_type for p in paths[:2]], ['LinearRing']*2)
+        self.assertTrue(rim.buffer(.001).covers(paths[0]))
+        self.assertTrue(paths[0].buffer(.21).covers(paths[1]))
+        self.assertTrue(all(roof.covers(path) for path in paths))
+        self.assertIsNone(a.fill_from_rim(roof,hole,cfg,printer,lambda:False))
+        legacy, _ = a.fill_polygon(roof,rim,{**cfg,'arc_anchor_rings':False},printer,lambda:False)
+        self.assertNotEqual(legacy[0].geom_type,'LinearRing')
+
     def test_wave_opt_out_and_files_without_arcs_are_unchanged(self):
         lines = cooling_fixture().splitlines(True)
         for config in ({'arc_full_cooling': False}, {'overhang_mode': 'wave'}):

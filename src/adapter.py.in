@@ -1,8 +1,13 @@
-VERSION = "0.4.11"
+VERSION = "1.0.0"
 MARKER = "; ARC_OVERHANG_PLUGIN:"
 DEFAULTS = {
     "enabled": True,
     "arc_full_cooling": True,
+    "arc_part_percent": 100.0,
+    "arc_aux_percent": 100.0,
+    "arc_aux_channel": "auto",
+    "arc_klipper_aux_name": "",
+    "arc_anchor_rings": True,
     "support_mode": "integrated",
     "peel_gap_mm": 0.1,
     "upper_slowdown_layers": 0,
@@ -79,7 +84,7 @@ DEFAULTS = {
     "z_min_mm": 0.0,
     "z_max_mm": 10000.0,
 }
-CHOICES = {"support_mode": ("integrated", "removable"), "print_order": ("layer_tail", "slicer"), "next_layer_pattern": ("slicer", "hilbert"), "overhang_mode": ("arc", "wave"),
+CHOICES = {"arc_aux_channel": ("auto", "off", "P1", "P2", "P3", "P4"), "support_mode": ("integrated", "removable"), "print_order": ("layer_tail", "slicer"), "next_layer_pattern": ("slicer", "hilbert"), "overhang_mode": ("arc", "wave"),
            "wave_pattern": ("smart", "zigzag", "monotonic")}
 CONFIG_KEYS = ("nozzle_diameter", "filament_diameter", "outer_wall_line_width",
                "line_width", "layer_height", "filament_flow_ratio", "use_volumetric_e",
@@ -106,6 +111,9 @@ def configuration(overrides=None):
         if isinstance(DEFAULTS[key], bool):
             if type(value) is not bool:
                 raise ValueError(key + " must be true or false.")
+        elif key == "arc_klipper_aux_name":
+            if not isinstance(value, str) or not re.fullmatch(r"[a-zA-Z0-9_]{0,64}", value):
+                raise ValueError("Use the configured auxiliary fan name (letters, digits and underscores).")
         elif isinstance(DEFAULTS[key], str):
             if type(value) is not str or value not in CHOICES[key]:
                 raise ValueError(key + " must be one of: " + ", ".join(CHOICES[key]) + ".")
@@ -166,7 +174,7 @@ def configuration(overrides=None):
     for key in ("upper_speed_percent", "far_speed_percent"):
         if not 1 <= result[key] <= 100:
             raise ValueError(key + " must be between 1 and 100.")
-    for key in ("support_fan_percent", "initial_fan_percent"):
+    for key in ("support_fan_percent", "initial_fan_percent", "arc_part_percent", "arc_aux_percent"):
         if result[key] > 100:
             raise ValueError(key + " must be between 0 and 100.")
     if not 50 <= result["initial_flow_percent"] <= 150:
@@ -662,6 +670,69 @@ def bridge_region(segments, current, wall_width, arc_width, wall_overlap, protec
     return region.intersection(wall_limit)
 
 def fill_polygon(poly, support, cfg, printer, cancelled):
+    if cfg["arc_anchor_rings"]:
+        ring_fill = fill_from_rim(poly, support, cfg, printer, cancelled)
+        if ring_fill is not None:
+            return ring_fill
+    return fill_from_seeds(poly, support, cfg, printer, cancelled)
+
+
+def anchor_filament_per_mm(printer):
+    height = printer["layer_height"]
+    width = printer["outer_wall_line_width"]
+    # Cross section of a supported wall bead with rounded sides.
+    area = height * (width - height * (1 - math.pi / 4))
+    return area * printer["filament_flow_ratio"] / (math.pi * (printer["filament_diameter"] / 2) ** 2)
+
+
+def fill_from_rim(poly, support, cfg, printer, cancelled):
+    """Anchor a roof over one enclosed opening with two closed rim passes."""
+    diameter = printer["nozzle_diameter"]
+    rim_tolerance = diameter / 2
+    near_roof = poly.buffer(rim_tolerance)
+    holes = [Polygon(ring) for part in polygons(support) for ring in part.interiors
+             if near_roof.covers(ring)]
+    if len(holes) != 1:
+        return None
+    opening = holes[0]
+    if not support.union(opening).covers(poly):
+        return None
+    # The first centreline sits on the rim. The second steps half a nozzle
+    # toward the cavity, within reach of material deposited by the first.
+    for offset in (diameter / 2, diameter / 4, 0):
+        outer = opening.buffer(offset).intersection(poly)
+        if outer.geom_type != "Polygon" or outer.is_empty or outer.interiors:
+            continue
+        inner = outer.buffer(-diameter / 2)
+        if inner.is_empty or inner.geom_type != "Polygon" or inner.interiors:
+            continue
+        if not support.buffer(printer["outer_wall_line_width"] / 2).covers(outer.exterior):
+            continue
+        break
+    else:
+        return None
+    core = inner.buffer(-diameter / 2)
+    if core.geom_type != "Polygon" or core.is_empty:
+        return None
+    # A thin overlap provides a seed for the regular fill without printing
+    # either rim twice. Recheck attachment against the actual deposited bead.
+    ring_paths = [outer.exterior, inner.exterior]
+    laid = inner.exterior.buffer(diameter / 2)
+    seed_area = laid.buffer(diameter * .05)
+    fill = fill_from_seeds(core, seed_area, cfg, printer, cancelled)
+    if fill is None:
+        return None
+    paths, _ = fill
+    if not paths or Point(paths[0].coords[0]).distance(laid) > diameter * .5:
+        return None
+    deposited = unary_union([path.buffer(diameter / 2) for path in ring_paths + paths])
+    coverage = 100 * poly.intersection(deposited.union(support)).area / poly.area
+    if coverage < cfg["minimum_coverage_percent"]:
+        return None
+    return ring_paths + paths, min(100., coverage)
+
+
+def fill_from_seeds(poly, support, cfg, printer, cancelled):
     params = parameters(cfg, printer, cancelled)
     overlap = polygonal_area(support.intersection(poly))
     if overlap.is_empty or overlap.area < 1e-5:
@@ -1333,6 +1404,11 @@ def emit_arcs(arcs, before, after, cfg, printer, restore_state=None, pre=(), pos
             speed *= 60
         else:
             speed = max(cfg["minimum_arc_speed_mm_s"], min(cfg["arc_speed_mm_s"], arc.length / cfg["minimum_arc_time_s"])) * 60
+        path_e = e_per_mm
+        if not wave and arc.geom_type == "LinearRing":
+            out.append("; Rim anchor ring\n")
+            speed = min(speed, 300.0)
+            path_e = anchor_filament_per_mm(printer)
         if retract:
             out.append(f"G1 E{-retract:.5f} F{retract_feed:.1f}\n")
         x, y = coords[0]
@@ -1348,7 +1424,7 @@ def emit_arcs(arcs, before, after, cfg, printer, restore_state=None, pre=(), pos
         for pt in coords[1:]:
             distance = math.dist(last, pt)
             if distance > 1e-8:
-                out.append(f"G1 X{pt[0]:.5f} Y{pt[1]:.5f} E{distance * e_per_mm:.7f}\n")
+                out.append(f"G1 X{pt[0]:.5f} Y{pt[1]:.5f} E{distance * path_e:.7f}\n")
             last = pt
     if retract:
         out.append(f"G1 E{-retract:.5f} F{retract_feed:.1f}\n")
@@ -2315,7 +2391,12 @@ def config_page(as_tab=False):
         ("minimum_arc_speed_mm_s", "Minimum arc speed", "mm/s"),
         ("arc_spacing_nozzle_ratio", "Arc spacing / nozzle diameter", "Factor"),
         ("wall_overlap_mm", "Inner wall overlap", "mm"),
-        ("arc_full_cooling", "Full Arc cooling (100%)", "bool"),
+        ("arc_part_percent", "Part fan", "%"),
+        ("arc_aux_percent", "Auxiliary fan", "%"),
+        ("arc_anchor_rings", "Two anchor rings", "bool"),
+        ("arc_full_cooling", "Use Arc fan settings", "bool"),
+        ("arc_aux_channel", "Auxiliary fan channel", "select"),
+        ("arc_klipper_aux_name", "Klipper auxiliary fan name", "name"),
         ("arc_center_offset_mm", "Arc center offset", "mm"),
         ("max_radius_mm", "Maximum radius", "mm"),
         ("flow_multiplier", "Arc flow", "Factor"),
@@ -2394,7 +2475,7 @@ def config_page(as_tab=False):
              for source, (target, _) in WAVE_IMPORT.items()}
     quick = {"arc_speed_mm_s", "arc_spacing_nozzle_ratio", "wall_overlap_mm",
              "wave_speed_mm_s", "wave_line_spacing_mm", "wave_flow_mm3_per_mm"}
-    groups = {name: [] for name in ("arc_quick", "wave_quick", "anchor_quick", "cooling_quick", "arc", "wave", "floor", "shared")}
+    groups = {name: [] for name in ("arc_quick", "wave_quick", "anchor_quick", "cooling_quick", "rim", "arc", "wave", "floor", "shared", "motion", "cooling", "limits")}
     section = "arc"
     for key, label, unit in fields:
         if key is None:
@@ -2403,12 +2484,15 @@ def config_page(as_tab=False):
         unit = unit.replace("mm3", "mm³").replace("mm2", "mm²")
         if unit == "bool":
             control = f'<input id="{key}" type="checkbox" aria-describedby="help-{key}">'
+        elif unit == "name":
+            control = f'<input id="{key}" type="text" maxlength="64" pattern="[A-Za-z0-9_]*" aria-describedby="help-{key}">'
         elif unit == "select":
             options = "".join(f'<option value="{c}">{c.capitalize()}</option>' for c in CHOICES[key])
             control = f'<select id="{key}" aria-describedby="help-{key}">{options}</select>'
         else:
-            step = "1" if isinstance(DEFAULTS[key], int) else "any"
-            control = f'<div class="number-control"><input id="{key}" name="{key}" type="number" step="{step}" min="0" required aria-describedby="help-{key}"><span>{unit}</span></div>'
+            step = "1" if isinstance(DEFAULTS[key], int) or unit in ("%", "°C") else "0.05" if unit in ("mm", "Factor", "mm³/mm") else "0.1"
+            maximum = ' max="100"' if key in ("arc_part_percent", "arc_aux_percent") else ""
+            control = f'<div class="number-control"><input id="{key}" name="{key}" type="number" step="{step}" min="0"{maximum} required aria-describedby="help-{key}"><span>{unit}</span></div>'
         hint = HELP.get(key, "")
         if key == "arc_speed_mm_s":
             hint = "Upper speed limit. Short arcs can print more slowly to allow cooling."
@@ -2416,15 +2500,46 @@ def config_page(as_tab=False):
             hint = "Distance between paths as a nozzle factor. 0.5 with a 0.4 mm nozzle means 0.2 mm spacing."
         elif key == "wall_overlap_mm":
             hint = "Extend anchoring into inner walls. In Arc mode, exposed walls, including hole walls, stay protected even at large values. 0 adds no overlap."
+        elif key == "arc_anchor_rings":
+            hint = "Start with two rings on a supported rim. Open edges use the usual Arc anchors."
+        elif key == "arc_klipper_aux_name":
+            hint = "For a Klipper fan_generic, enter its configured name to use SET_FAN_SPEED instead of a numbered channel. Leave empty for M106."
+        elif key == "arc_aux_channel":
+            hint = "Auto uses P2 on Bambu or when P2 is present in the slice. Select the numbered M106 channel assigned to your auxiliary fan on other printers."
         elif key == "arc_full_cooling":
-            hint = "Runs part and supported auxiliary fans at 100% on Arc layers and the next two layers for the same tool. Overrides other Arc fan settings. Normal cooling resumes afterwards."
+            hint = "Apply the Overview percentages on Arc layers and the next two layers for this tool. Editing either percentage enables this setting."
         row = (f'<div class="field" data-field="{key}"><label for="{key}">{escape(label)}</label>{control}'
                f'<p class="field-help" id="help-{key}">{escape(hint)}</p></div>')
-        group = "cooling_quick" if key == "arc_full_cooling" else "anchor_quick" if key == "wall_overlap_mm" else section + "_quick" if key in quick else section
+        group = section
+        if key == "arc_anchor_rings":
+            group = "rim"
+        elif key in ("arc_part_percent", "arc_aux_percent"):
+            group = "cooling_quick"
+        elif key == "wall_overlap_mm":
+            group = "anchor_quick"
+        elif key in quick:
+            group = section + "_quick"
+        elif section in ("wave", "floor") and ("fan_" in key or "temperature" in key or "min_time" in key or "min_layer_time" in key):
+            group = "cooling"
+        elif key in ("wave_end_retract_mm", "wave_travel_speed_mm_s"):
+            group = "motion"
+        elif key in ("wave_min_width_mm", "wave_min_new_area_mm2", "wave_min_length_mm", "wave_max_iterations"):
+            group = "limits"
+        elif key in ("arc_full_cooling", "arc_aux_channel", "arc_klipper_aux_name",
+                     "initial_fan_percent", "support_fan_percent", "support_fan_override", "path_cooling_s"):
+            group = "cooling"
+        elif key in ("wipe_mm", "connected_travel_mm", "travel_speed_mm_s", "retract_length_mm",
+                     "retract_speed_mm_s", "z_hop_mm", "support_acceleration_mm_s2"):
+            group = "motion"
+        elif key in ("minimum_area_mm2", "minimum_overhang_length_mm", "minimum_coverage_percent",
+                     "z_min_mm", "z_max_mm", "points_per_circle", "max_centers", "max_edge_gap_mm"):
+            group = "limits"
+        if section in ("arc", "wave", "floor") and group in ("cooling", "motion", "limits"):
+            row = row.replace('class="field"', f'class="field" data-mode="{"arc" if section == "arc" else "wave"}"', 1)
         groups[group].append(row)
     # Retain the legacy ratio setting in the expert controls as well: no saved
     # configuration key silently disappears when the UI is simplified.
-    groups["wave"].append('<div class="field" data-field="wave_spacing_nozzle_ratio"><label for="wave_spacing_nozzle_ratio">Fallback spacing / nozzle</label><div class="number-control"><input id="wave_spacing_nozzle_ratio" type="number" min="0.1" max="1.5" step="any"><span>factor</span></div><p class="field-help">Used only when Wave line spacing is 0.</p></div>')
+    groups["wave"].append('<div class="field" data-field="wave_spacing_nozzle_ratio"><label for="wave_spacing_nozzle_ratio">Fallback spacing / nozzle</label><div class="number-control"><input id="wave_spacing_nozzle_ratio" type="number" min="0.1" max="1.5" step="0.05"><span>factor</span></div><p class="field-help">Used only when Wave line spacing is 0.</p></div>')
     page = UI_TEMPLATE
     for name, rows in groups.items():
         page = page.replace("__" + name.upper() + "__", "".join(rows))

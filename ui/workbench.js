@@ -52,8 +52,31 @@ function selectedSuggestion(){
 }
 function showSuggestion(){
   const suggestion=selectedSuggestion();
+  const spacing = $('effective-spacing');
+  if (spacing) {
+    const nozzle = Number(suggestion?.nozzle), wave = $('overhang_mode').value === 'wave';
+    const ratio = Number($(wave ? 'wave_spacing_nozzle_ratio' : 'arc_spacing_nozzle_ratio').value);
+    const fixed = wave && Number($('wave_line_spacing_mm').value);
+    spacing.textContent = fixed ? `Path spacing · ${fixed} mm` : nozzle > 0
+      ? `${ratio} × ${nozzle} mm nozzle = ${Number((ratio * nozzle).toFixed(3))} mm spacing`
+      : `${ratio} × nozzle diameter · slice to see spacing in mm`;
+  }
   if($('apply-suggestion'))$('apply-suggestion').disabled=!suggestion||readonly();
-  text('suggestion-note',suggestion?`${suggestion.selectedMaterial} starting points · ${suggestion.nozzle} mm nozzle · ${suggestion.layer_height} mm layer. Suggested ${suggestion.values.arc_speed_mm_s} mm/s, part-cooling fan ${suggestion.values.support_fan_percent}%, gap ${suggestion.values.peel_gap_mm} mm. ${suggestion.automatic?'Uses the sliced profile’s fan limit.':'Uses the selected material’s cooling, keeping nozzle and flow limits from the sliced profile.'} ${$('arc_full_cooling')?.checked && $('overhang_mode')?.value==='arc'?'Full Arc cooling is enabled and takes priority: 100% on Arc layers and the next two layers.':''} These are shared plugin settings; review every tool in a multi-material print.`:lastReport?.preview?.suggestion_error?`Material starting points unavailable: ${lastReport.preview.suggestion_error}`:'Slice a model to read nozzle and flow limits. Generated Arcs are not required.');
+  text('suggestion-note',suggestion ? `${suggestion.selectedMaterial} starting points · ${suggestion.nozzle} mm nozzle · ${suggestion.layer_height} mm layer. Applies to shared plugin settings.${$('arc_full_cooling')?.checked && $('overhang_mode')?.value==='arc'?' Arc fan percentages take priority over support fan settings.':''}` : lastReport?.preview?.suggestion_error || 'Slice a model to read its nozzle and flow limits.');
+  const changes = $('suggestion-changes');
+  if (changes) {
+    changes.replaceChildren();
+    for (const [key, proposed] of Object.entries(suggestion?.values || {})) {
+      const field = $(key);
+      if (!field) continue;
+      const label = document.createElement('dt'), value = document.createElement('dd');
+      const current = field.type === 'checkbox' ? field.checked : field.value;
+      const format = v => typeof v === 'boolean' ? (v ? 'On' : 'Off') : String(v);
+      label.textContent = field.labels[0]?.textContent || key;
+      value.textContent = format(current) === format(proposed) ? format(proposed) : `${format(current)} → ${format(proposed)}`;
+      changes.append(label, value);
+    }
+  }
 }
 function renderParameterGuide(){
   const root=$('parameter-guide');if(!root)return;

@@ -66,6 +66,7 @@ files = {
     "build_plugin.py": ROOT / "build_plugin.py",
     "adapter.py.in": ROOT / "adapter.py.in",
     "workbench.py.in": ROOT / "workbench.py.in",
+    "ui/field-help.js": ROOT / "ui/field-help.js",
     "ui/workbench.js": ROOT / "ui/workbench.js",
     "tests/test_workbench.py": ROOT / "tests/test_workbench.py",
     "tests/test_firmware_compatibility.py": ROOT / "tests/test_firmware_compatibility.py",
