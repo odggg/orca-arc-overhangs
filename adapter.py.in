@@ -1,4 +1,4 @@
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 MARKER = "; ARC_OVERHANG_PLUGIN:"
 DEFAULTS = {
     "enabled": True,
@@ -7,7 +7,7 @@ DEFAULTS = {
     "arc_aux_percent": 100.0,
     "arc_aux_channel": "auto",
     "arc_klipper_aux_name": "",
-    "arc_anchor_rings": True,
+    "arc_anchor_rings": 2,
     "support_mode": "integrated",
     "peel_gap_mm": 0.1,
     "upper_slowdown_layers": 0,
@@ -107,6 +107,8 @@ def configuration(overrides=None):
         if unknown:
             raise ValueError("Unknown settings: " + ", ".join(sorted(unknown)))
         result.update(overrides)
+    if isinstance(result["arc_anchor_rings"], bool):
+        result["arc_anchor_rings"] = 2 if result["arc_anchor_rings"] else 0
     for key, value in result.items():
         if isinstance(DEFAULTS[key], bool):
             if type(value) is not bool:
@@ -140,6 +142,10 @@ def configuration(overrides=None):
         raise ValueError("wave_temperature_c must be 0 (off) or between 100 and 400.")
     if not 10 <= result["wave_corner_angle_deg"] <= 179:
         raise ValueError("wave_corner_angle_deg must be between 10 and 179.")
+    count = result["arc_anchor_rings"]
+    if int(count) != count:
+        raise ValueError("Anchor rings must be a whole number.")
+    result["arc_anchor_rings"] = int(count)
     if int(result["wave_max_iterations"]) != result["wave_max_iterations"]:
         raise ValueError("wave_max_iterations must be a whole number.")
     if result["wave_corner_taper"] and not 0 < result["wave_corner_spacing_mm"]:
@@ -613,43 +619,77 @@ def parameters(config, printer, cancelled):
         "_cancelled": cancelled,
     }
 
+@lru_cache(maxsize=65)
+def unit_circle_vertices(n):
+    angles = np.linspace(0, 2 * np.pi - 2 * np.pi / n, n)
+    return np.column_stack((np.sin(angles), np.cos(angles)))
+
+
+def create_circle(p, radius, n):
+    return Polygon(unit_circle_vertices(n) * radius + shapely.get_coordinates(p)[0])
+
+
+def get_farthest_point(arc, base_poly, remaining_empty_space):
+    if arc.geom_type == "Polygon":
+        coords = np.asarray(arc.exterior.coords)
+    else:
+        coords = np.linspace(arc.coords[0], arc.coords[1])
+    # Only material within the offset distance can reach these vertices.
+    # Crop well outside that distance so the artificial cut edges cannot
+    # affect containment, even around the tips of narrow islands.
+    x0, y0, x1, y1 = arc.bounds
+    neighborhood = shapely.box(x0 - 1, y0 - 1, x1 + 1, y1 + 1)
+    try:
+        local = remaining_empty_space.intersection(neighborhood)
+    except TOPOLOGY_ERRORS as error:
+        if not is_topology_error(error):
+            raise
+        local = remaining_empty_space
+    remaining = local.buffer(0.01)
+    inside = shapely.contains_xy(remaining, coords[:, 0], coords[:, 1])
+    if not inside.any():
+        return None, None, None
+    points = shapely.points(coords[inside])
+    distances = shapely.distance(points, base_poly.boundary)
+    index = distances.argmax()  # First vertex wins equal distances.
+    point = points[index]
+    return point, distances[index], nearest_points(base_poly, point)[0]
+
+
 def anchor_arc_paths(paths, support, arc_width, wall_width, cancelled=lambda: False):
     """Order extrusion paths so every new arc starts on printed material."""
     if support.is_empty:
         return None
-    pending = []
-    for path in paths:
-        if not path.is_empty and path.length > 1e-5:
-            coords = path.coords
-            pending.append((path, Point(coords[0]), Point(coords[-1])))
-    if not pending:
+    paths = [path for path in paths if not path.is_empty and path.length > 1e-5]
+    if not paths:
         return None
-    printed = support.buffer(wall_width * 0.5)
+    endpoints = shapely.points([pt for path in paths for pt in (path.coords[0], path.coords[-1])])
+    tree = shapely.STRtree(endpoints)
+    gaps = shapely.distance(endpoints, support.buffer(wall_width * 0.5))
+    active = np.ones(len(endpoints), dtype=bool)
     ordered = []
-    tolerance = max(0.01, arc_width * 0.05)
-    while pending:
+    reach = arc_width * 0.5 + max(0.01, arc_width * 0.05)
+    while len(ordered) < len(paths):
         if cancelled():
             raise Cancelled("Cancelled.")
-        best = (math.inf, 0, False)
-        for index, (_, start, end) in enumerate(pending):
-            start_gap = start.distance(printed)
-            if start_gap < best[0]:
-                best = (start_gap, index, False)
-            if best[0] > 0:
-                end_gap = end.distance(printed)
-                if end_gap < best[0]:
-                    best = (end_gap, index, True)
-            # Distances cannot improve beyond zero; keep the original tie order.
-            if best[0] == 0:
-                break
-        gap, index, reverse = best
-        if gap > arc_width * 0.5 + tolerance:
+        endpoint = gaps.argmin()  # Original path order, start before end on ties.
+        if gaps[endpoint] > reach:
             return None
-        path, _, _ = pending.pop(index)
+        index, reverse = divmod(int(endpoint), 2)
+        path = paths[index]
         if reverse:
             path = LineString(list(path.coords)[::-1])
         ordered.append(path)
-        printed = unary_union((printed, path.buffer(arc_width * 0.5)))
+        pair = slice(index * 2, index * 2 + 2)
+        active[pair] = False
+        gaps[pair] = np.inf
+        # Distance to a union is the minimum distance to its members. Only
+        # update endpoints within anchoring reach of the newly printed bead.
+        bead = path.buffer(arc_width * 0.5)
+        x0, y0, x1, y1 = bead.bounds
+        nearby = tree.query(shapely.box(x0 - reach, y0 - reach, x1 + reach, y1 + reach))
+        nearby = nearby[active[nearby] & (gaps[nearby] > 0)]
+        gaps[nearby] = np.minimum(gaps[nearby], shapely.distance(endpoints[nearby], bead))
     return ordered
 
 def bridge_region(segments, current, wall_width, arc_width, wall_overlap, protect_outer=True):
@@ -686,7 +726,10 @@ def anchor_filament_per_mm(printer):
 
 
 def fill_from_rim(poly, support, cfg, printer, cancelled):
-    """Anchor a roof over one enclosed opening with two closed rim passes."""
+    """Lay the requested number of inward anchor passes around one opening."""
+    count = cfg["arc_anchor_rings"]
+    if not count:
+        return None
     diameter = printer["nozzle_diameter"]
     rim_tolerance = diameter / 2
     near_roof = poly.buffer(rim_tolerance)
@@ -697,34 +740,45 @@ def fill_from_rim(poly, support, cfg, printer, cancelled):
     opening = holes[0]
     if not support.union(opening).covers(poly):
         return None
-    # The first centreline sits on the rim. The second steps half a nozzle
-    # toward the cavity, within reach of material deposited by the first.
+    # Start on the rim, then step inward by half a nozzle per ring.
     for offset in (diameter / 2, diameter / 4, 0):
         outer = opening.buffer(offset).intersection(poly)
         if outer.geom_type != "Polygon" or outer.is_empty or outer.interiors:
-            continue
-        inner = outer.buffer(-diameter / 2)
-        if inner.is_empty or inner.geom_type != "Polygon" or inner.interiors:
             continue
         if not support.buffer(printer["outer_wall_line_width"] / 2).covers(outer.exterior):
             continue
         break
     else:
         return None
-    core = inner.buffer(-diameter / 2)
-    if core.geom_type != "Polygon" or core.is_empty:
+    ring_paths = []
+    core = outer
+    while len(ring_paths) < count:
+        if cancelled():
+            raise Cancelled("Cancelled.")
+        inset = core.buffer(-diameter / 2)
+        if inset.is_empty:
+            if core.exterior.buffer(diameter / 2).covers(core):
+                ring_paths.append(core.exterior)
+                core = inset
+            break
+        if inset.geom_type != "Polygon" or inset.interiors:
+            break
+        ring_paths.append(core.exterior)
+        core = inset
+    if not ring_paths:
         return None
-    # A thin overlap provides a seed for the regular fill without printing
-    # either rim twice. Recheck attachment against the actual deposited bead.
-    ring_paths = [outer.exterior, inner.exterior]
-    laid = inner.exterior.buffer(diameter / 2)
+    # Seed the regular fill on the innermost deposited bead.
+    laid = ring_paths[-1].buffer(diameter / 2)
     seed_area = laid.buffer(diameter * .05)
-    fill = fill_from_seeds(core, seed_area, cfg, printer, cancelled)
-    if fill is None:
-        return None
-    paths, _ = fill
-    if not paths or Point(paths[0].coords[0]).distance(laid) > diameter * .5:
-        return None
+    if core.is_empty or laid.covers(core):
+        paths = []
+    else:
+        fill = fill_from_seeds(core, seed_area, cfg, printer, cancelled)
+        if fill is None:
+            return None
+        paths, _ = fill
+        if not paths or Point(paths[0].coords[0]).distance(laid) > diameter * .5:
+            return None
     deposited = unary_union([path.buffer(diameter / 2) for path in ring_paths + paths])
     coverage = 100 * poly.intersection(deposited.union(support)).area / poly.area
     if coverage < cfg["minimum_coverage_percent"]:
@@ -2393,7 +2447,7 @@ def config_page(as_tab=False):
         ("wall_overlap_mm", "Inner wall overlap", "mm"),
         ("arc_part_percent", "Part fan", "%"),
         ("arc_aux_percent", "Auxiliary fan", "%"),
-        ("arc_anchor_rings", "Two anchor rings", "bool"),
+        ("arc_anchor_rings", "Anchor rings", "rings"),
         ("arc_full_cooling", "Use Arc fan settings", "bool"),
         ("arc_aux_channel", "Auxiliary fan channel", "select"),
         ("arc_klipper_aux_name", "Klipper auxiliary fan name", "name"),
@@ -2501,7 +2555,7 @@ def config_page(as_tab=False):
         elif key == "wall_overlap_mm":
             hint = "Extend anchoring into inner walls. In Arc mode, exposed walls, including hole walls, stay protected even at large values. 0 adds no overlap."
         elif key == "arc_anchor_rings":
-            hint = "Start with two rings on a supported rim. Open edges use the usual Arc anchors."
+            hint = "Anchor rings give the arcs a starting point on a supported rim. This can reduce visible marks on the outer wall. Use 0 to turn rings off. Open edges use regular arc anchors."
         elif key == "arc_klipper_aux_name":
             hint = "For a Klipper fan_generic, enter its configured name to use SET_FAN_SPEED instead of a numbered channel. Leave empty for M106."
         elif key == "arc_aux_channel":

@@ -3,7 +3,7 @@ import ast
 import runpy
 ROOT = Path(__file__).parent
 src = (ROOT / 'upstream/softfever_slicer_post_processing_script.py').read_text(encoding='utf-8')
-names = {'Arc', 'midpoint', 'getStartPtOnLS', 'create_circle', 'get_farthest_point', 'move_toward_point', 'redistribute_vertices', 'generateMultipleConcentricArcs', 'getArcBoundarys'}
+names = {'Arc', 'midpoint', 'getStartPtOnLS', 'move_toward_point', 'redistribute_vertices', 'generateMultipleConcentricArcs', 'getArcBoundarys'}
 class Clean(ast.NodeTransformer):
     def visit_Expr(self, node):
         call = node.value
@@ -21,14 +21,12 @@ geometry = geometry.replace('random.choice(pts)', "kwargs['_rng'].choice(pts)")
 geometry = geometry.replace('dx /= magnitude', 'if magnitude == 0:\n        return start_point\n    dx /= magnitude')
 geometry = geometry.replace('while r <= rMax:', "while r <= rMax:\n        if kwargs.get('_cancelled', lambda: False)():\n            raise Cancelled('Cancelled.')")
 geometry = geometry.replace('arcs.append(arcObj)', 'if arc.is_empty or arc.area < 1e-10:\n            break\n        arcs.append(arcObj)')
-# The boundary and remaining-space buffer are constant for all candidate
-# vertices. Keep the same distance and strict containment comparisons.
-geometry = geometry.replace(
-    'for p in list(arc_coords):\n        distance = Point(p).distance(base_poly.boundary)',
-    'boundary = base_poly.boundary\n    remaining = remaining_empty_space.buffer(0.01)\n'
-    '    for coords in arc_coords:\n        p = Point(coords)\n        distance = p.distance(boundary)')
-geometry = geometry.replace('remaining_empty_space.buffer(0.01).contains(Point(p))', 'remaining.contains(p)')
-geometry = geometry.replace('farthest_point = Point(p)', 'farthest_point = p')
+geometry = geometry.replace('circ = create_circle(self.center, self.r, self.pointsPerCircle)',
+                            "circ = getattr(self, '_circle', None)\n        if circ is None:\n"
+                            "            circ = create_circle(self.center, self.r, self.pointsPerCircle)")
+geometry = geometry.replace('circ = create_circle(startpt, self.r, self.pointsPerCircle)',
+                            'circ = create_circle(startpt, self.r, self.pointsPerCircle)\n'
+                            '        self._circle = circ if startpt is self.center else None')
 # Keep only the area of a circle clip. A point touching a second island
 # must not make the arc's boundary undefined.
 geometry = geometry.replace('arc = circ.intersection(remainingSpace)',
@@ -41,7 +39,7 @@ header = '''# /// script
 # name = "Arc Overhang"
 # description = "Concentric arc overhangs for OrcaSlicer 2.5. GPL-3.0; based on Kelsch, Nicolai Wachenschwan and Steven McCulloch."
 # author = "Kelsch / Nicolai Wachenschwan / Steven McCulloch; Orca 2.5 adaptation"
-# version = "1.0.0"
+# version = "1.0.1"
 # ///
 """Arc Overhang for OrcaSlicer 2.5. Modified 2026-10-24.
 GPL-3.0, no warranty. See LICENSE in the source distribution.
@@ -59,6 +57,7 @@ import re
 import tempfile
 import warnings
 from dataclasses import dataclass, field, replace
+from functools import lru_cache
 from pathlib import Path
 import numpy as np
 import shapely

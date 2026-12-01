@@ -93,6 +93,28 @@ class ArcCoolingTests(unittest.TestCase):
         legacy, _ = a.fill_polygon(roof,rim,{**cfg,'arc_anchor_rings':False},printer,lambda:False)
         self.assertNotEqual(legacy[0].geom_type,'LinearRing')
 
+    def test_ring_count_and_legacy_settings(self):
+        roof = a.Point(0, 0).buffer(10.4)
+        support = roof.buffer(2).difference(a.Point(0, 0).buffer(10))
+        printer = a.printer_settings(fixture().splitlines())
+        self.assertEqual(a.configuration({})['arc_anchor_rings'], 2)
+        for value, count in ((False, 0), (True, 2), (0, 0), (1, 1), (3, 3), (6, 6)):
+            with self.subTest(value=value):
+                cfg = a.configuration({'arc_anchor_rings': value})
+                self.assertEqual(cfg['arc_anchor_rings'], count)
+                paths, coverage = a.fill_polygon(roof, support, cfg, printer, lambda: False)
+                self.assertEqual(sum(p.geom_type == 'LinearRing' for p in paths), count)
+                self.assertTrue(all(p.geom_type == 'LinearRing' for p in paths[:count]))
+                self.assertGreaterEqual(coverage, 90)
+        paths, coverage = a.fill_polygon(roof, support, a.configuration({'arc_anchor_rings': 1000}),
+                                         printer, lambda: False)
+        self.assertTrue(6 < len(paths) < 1000)
+        self.assertTrue(all(p.geom_type == 'LinearRing' and roof.covers(p) for p in paths))
+        self.assertGreaterEqual(coverage, 90)
+        for value in (-1, 1.5, '2'):
+            with self.assertRaises(ValueError):
+                a.configuration({'arc_anchor_rings': value})
+
     def test_wave_opt_out_and_files_without_arcs_are_unchanged(self):
         lines = cooling_fixture().splitlines(True)
         for config in ({'arc_full_cooling': False}, {'overhang_mode': 'wave'}):
