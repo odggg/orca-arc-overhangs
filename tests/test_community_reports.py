@@ -1,4 +1,4 @@
-"""Regressions for Orca Cloud reports from November 2026."""
+"""Regressions for Orca Cloud reports."""
 import runpy
 import sys
 import unittest
@@ -9,6 +9,49 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'test-deps'), str(ROOT / 'dist')]
 import arc_overhang as a
 fixture = runpy.run_path(str(ROOT / 'tests.py'))['fixture']
+
+
+class DecemberReports(unittest.TestCase):
+    def test_virtual_t1100_preserves_real_tool(self):
+        for tool in (0, 1):
+            source = f"T{tool}\nT1100\n" + fixture()
+            output, report = a.process_text(source, resolved={"filament_diameter": [1.75, 1.75]})
+            self.assertIn("T1100", output)
+            self.assertEqual(report["replaced_features"], 1)
+            self.assertEqual(report["region_results"][0]["tool"], tool)
+
+    def test_central_column_seeds_only_within_the_printed_wall(self):
+        from shapely.geometry import box
+        pillar = a.Point(0, 0).buffer(7)
+        printer = a.printer_settings(fixture().splitlines())
+        for gap in (.14, .45):
+            roof = box(-20, -20, 20, 20).difference(pillar.buffer(gap))
+            result = a.fill_polygon(roof, pillar, a.configuration(), printer, lambda: False)
+            if gap > .21:
+                self.assertIsNone(result)
+                continue
+            paths, coverage = result
+            self.assertGreaterEqual(coverage, 90)
+            self.assertTrue(all(roof.buffer(.001).covers(path) for path in paths))
+            self.assertLessEqual(a.Point(paths[0].coords[0]).distance(pillar), .21 + .19 + .019)
+
+    def test_layer_exclusion_and_region_specific_retry(self):
+        for bad in ("0", "3-1", "2.5", "3,", "-2"):
+            with self.assertRaises(ValueError):
+                a.configuration({"excluded_layers": bad})
+        for mode in ("arc", "wave"):
+            for support in ("integrated", "removable"):
+                output, report = a.process_text(fixture(), {"excluded_layers":"2-4, 17",
+                    "overhang_mode":mode, "support_mode":support})
+                self.assertEqual(output, fixture())
+                self.assertIn("Layer excluded", report["region_results"][0]["reason"])
+        cfg = {"minimum_area_mm2": 10000}
+        _, report = a.process_text(fixture(), cfg)
+        cfg["region_exceptions"] = report["region_results"][0]["retry_key"]
+        self.assertEqual(a.process_text(fixture(), cfg)[1]["replaced_features"], 1)
+        self.assertEqual(a.process_text(fixture().replace("Z0.4", "Z0.6"), cfg)[1]["replaced_features"], 0)
+        cfg["minimum_coverage_percent"] = 100
+        self.assertEqual(a.process_text(fixture(), cfg)[0], fixture())
 
 
 def bambu_fans_at_extrusions(text):

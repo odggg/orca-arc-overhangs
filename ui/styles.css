@@ -93,3 +93,11 @@ html[data-orca-theme=dark],html[data-theme=dark]{color-scheme:dark}html[data-orc
 .export-stats:has(#hilbert-summary[hidden]){grid-template-columns:1fr 1fr}
 @media(max-width:960px){.essentials,.essentials:has([data-mode="arc"][hidden]){grid-template-columns:repeat(2,minmax(0,1fr))}.essentials>section{padding:12px;border-top:1px solid var(--line)}}
 @media(max-width:480px){.essentials,.essentials:has([data-mode="arc"][hidden]){grid-template-columns:1fr}.essentials>section+section{border-inline-start:0}.material-body{grid-template-columns:1fr}}
+
+.arc-profiles{display:flex;align-items:end;gap:12px;flex-wrap:wrap;padding:16px 20px}
+.arc-profiles label{display:grid;gap:5px;font-size:12px;flex:1 1 175px;min-width:0}
+.arc-profiles select,.arc-profiles input,#excluded_layers{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px;min-width:0;max-width:100%}
+.arc-profiles p{flex-basis:100%}
+#excluded_layers{width:128px}
+#preview-warning{flex-wrap:wrap}
+#preview-rebuild{white-space:normal}
