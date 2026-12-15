@@ -1,4 +1,6 @@
-# Arc Overhang 1.0.1
+# Arc Overhang 1.0.2
 
-- Set the number of anchor rings under Overview > Anchoring. The default is 2. Set it to 0 to turn rings off. Hover over the setting to see how the rings can reduce marks on the outer wall.
-- Generate arcs faster on complex overhangs. On the battery dispenser benchmark, the same 346 paths took 14 seconds instead of 81.
+- Fix the missing filament diameter error on printers that send T1100.
+- Use the printed wall width to find anchors around a central column.
+- Skip selected layers or retry individual bridges below the size limits. Anchoring and coverage checks still apply.
+- Save and load local profiles, restore defaults and recalculate the plugin preview from the last slice.

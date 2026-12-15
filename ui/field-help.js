@@ -6,6 +6,7 @@
   const svg = tip.querySelector('svg');
   const accent = 'var(--accent)', base = 'var(--muted)', warm = 'var(--warm)';
   const topics = {
+    skip: 'excluded_layers',
     paths: 'overhang_mode wave_pattern wave_instead_of_bridges adaptive_paths',
     order: 'print_order',
     pattern: 'next_layer_pattern wave_floor_use_hilbert wave_floor_hilbert_density_percent',
@@ -32,7 +33,7 @@
   };
   const explain = {
     overhang_mode:'Arcs grow in concentric paths. Waves advance from the supported edge.',
-    print_order:'Walls and infill first puts support immediately before the overhang walls within each tool section. Slicer order uses the original bridge position.',
+    print_order:'Walls and infill print first to give the arcs an anchor. Overhang walls follow the arcs within each tool section. Slicer order uses the original bridge position.',
     next_layer_pattern:'Choose the path for eligible solid infill directly above the new support.',
     arc_part_percent:'Part fan output during Arcs and the next two layers. Editing this value enables Arc cooling.',
     arc_aux_percent:'Auxiliary fan output during Arcs and the next two layers. Set its printer channel in Fine tuning.',
@@ -88,6 +89,9 @@
     function arc(x,y,r) { path(`M${x} ${y} q0 ${-r} ${r} ${-r}`); }
     function bar(x,y,w,h,color) { shape('rect',{x,y,width:w,height:h,rx:2,fill:color}); }
     switch(kind) {
+      case 'skip':
+        for(let i=0;i<5;i++) bar(38,10+i*13,90,7,i===2?base:accent);
+        caption(174,41,'Skipped layer'); break;
       case 'overlap': {
         const end=148-bounded(n*60,0,85);
         for(let x=38;x<=148;x+=22) path(`M${x} 12v53`,x===38?warm:base,5);

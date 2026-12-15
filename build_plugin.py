@@ -39,7 +39,7 @@ header = '''# /// script
 # name = "Arc Overhang"
 # description = "Concentric arc overhangs for OrcaSlicer 2.5. GPL-3.0; based on Kelsch, Nicolai Wachenschwan and Steven McCulloch."
 # author = "Kelsch / Nicolai Wachenschwan / Steven McCulloch; Orca 2.5 adaptation"
-# version = "1.0.1"
+# version = "1.0.2"
 # ///
 """Arc Overhang for OrcaSlicer 2.5. Modified 2026-10-24.
 GPL-3.0, no warranty. See LICENSE in the source distribution.
@@ -49,6 +49,7 @@ Original idea: Steven McCulloch; slicer integration: Nicolai Wachenschwan;
 Orca integration: Kelsch. New parser, configuration and plugin adapter.
 """
 from __future__ import annotations
+import hashlib
 import json
 import math
 import os

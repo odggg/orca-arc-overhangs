@@ -10,6 +10,7 @@ const fields = Object.keys(defaults);
 const $ = id => document.getElementById(id);
 const all = selector => Array.from(document.querySelectorAll?.(selector) || []);
 const status = $('status');
+let canRebuild = false, rebuilding = false;
 let previewRevision = null, previewPollBusy = false;
 let savedConfig=null, savedContext=null, previewState="waiting", configConflict=false, applyTimer=null, settingsEpoch=0;
 let draft = null, ready = false, savingUI = false, lastReport = null, showWholeLayer = false;
@@ -69,9 +70,12 @@ function renderPreviewWarning() {
   const sliced=snapshot?.settings && normalizeSettings(snapshot.settings);
   const different=sliced && fields.some(key=>snapshot.settings[key]!==undefined && sliced[key]!==values[key]);
   const pending=!!draft && (!savedConfig || fields.some(key=>savedConfig[key]!==values[key]));
-  el.hidden=!(pending || different || previewState==='stale' || configConflict);
+  el.hidden=!(pending || different || ['stale','cached'].includes(previewState) || configConflict);
   const unsupported=settingsBridge.canSync===false;
   text('preview-warning-message',configConflict?'Settings changed in Orca while you were editing. Reload settings before applying your changes.':unsupported?'This Orca build cannot apply settings from this tab. Edit Plugin Configuration in the sidebar, then click Slice plate.':pending?'Apply these changes to the process, then click Slice plate in Orca.':"Settings applied. Click Slice plate in Orca to rebuild its Preview and this view.");
+  if(previewState==='cached' && !pending && !configConflict)
+    text('preview-warning-message','Preview recalculated from the last slice. Click Slice plate in Orca before printing.');
+  if($('preview-rebuild')) $('preview-rebuild').hidden=!canRebuild || previewState!=='stale' || pending || configConflict;
   const button=$('preview-reslice');if(button){button.hidden=!pending;button.disabled=savingUI||readonly()||unsupported||configConflict;button.textContent=savingUI?'Applying…':'Apply changes';}
 }
 function syncHostSettings(response) {
@@ -110,7 +114,7 @@ function fillRegionChoices(layerKey, preferred=null) {
   select.replaceChildren();
   for(const region of regions) {
     const option=document.createElement('option');option.value=String(region.id);
-    option.textContent=`Overhang ${region.id+1} · T${region.tool} · ${region.path_count??region.paths?.length??0} paths`;
+    option.textContent=`${region.mode==='wave'?'Wave':'Arc'} · Overhang ${region.id+1} · T${region.tool} · ${region.path_count??region.paths?.length??0} paths`;
     select.appendChild(option);
   }
   select.disabled=!regions.length;
@@ -265,7 +269,7 @@ async function initialize(discard=false) {
     if(discard===true)configConflict=false;
     const contextNote=all('.context-note')[0];
     if(contextNote && settingsBridge.getPreview)contextNote.textContent=settingsBridge.canSync===false?"This Orca build cannot edit process settings from this tab. Use Plugin Configuration in the sidebar, then Slice plate.":"Changes apply to the active process after a short pause. Slice plate in Orca to update both previews.";
-    ready=true; renderState();
+    ready=true; renderState(); refreshProfiles();
     status.textContent=readonly()?'This preset is read-only.':draft?'Unsaved changes.':'Settings loaded.';
   } catch(error) { status.textContent='Could not load settings: '+error.message; }
 }
@@ -294,6 +298,10 @@ async function saveSettings(automatic=false){
     if(typeof values[key]==='number' && (!Number.isFinite(values[key]) || $(key)?.value==='')) { rejectValue(key,'Please enter a valid number for '+key+'.'); return; }
     if($(key)?.checkValidity && !$(key).checkValidity() && !($(key).step?.startsWith('0.') && $(key).validity?.stepMismatch && Number.isFinite(values[key]) && !$(key).validity.rangeOverflow && !$(key).validity.rangeUnderflow)) { rejectValue(key,$(key).validationMessage); return; }
   }
+  if(values.excluded_layers.trim() && values.excluded_layers.split(',').some(entry=>{
+    const numbers=entry.match(/^\s*([1-9]\d{0,8})(?:\s*-\s*([1-9]\d{0,8}))?\s*$/);
+    return !numbers || (numbers[2] && Number(numbers[2])<Number(numbers[1]));
+  })) { rejectValue('excluded_layers','Use layer numbers or ranges such as 3, 10-12.'); return; }
   if(values.minimum_arc_speed_mm_s>values.arc_speed_mm_s) { rejectValue('minimum_arc_speed_mm_s','Minimum speed must not exceed maximum arc speed.'); return; }
   if(values.z_min_mm>values.z_max_mm) { rejectValue('z_min_mm','Invalid Z range.'); return; }
   settingsEpoch++;savingUI=true; $('save').disabled=true; status.textContent='Saving…'; renderPreviewWarning();
@@ -303,7 +311,7 @@ async function saveSettings(automatic=false){
     else {
       applied=true;savedConfig={...values};savedContext=result?.config_context??savedContext;
       if(fields.every(key=>collect()[key]===values[key]))draft=null;
-      if(result?.state){previewRevision=result.revision;renderReport(result.last_report);renderSliceState(result.state);}
+      if(result?.state){canRebuild=!!result.can_rebuild;previewRevision=result.revision;renderReport(result.last_report);renderSliceState(result.state);}
       status.textContent=result?.preset_override_active?'The active preset overrides these values. Edit Plugin Configuration in Orca.':automatic?'Applied to process. Slice plate in Orca to update the preview.':'Saved.';
       return true;
     }
@@ -397,18 +405,34 @@ function renderSliceState(state) {
     cancelled:'Slicing stopped. Slice again to generate a preview.',failed:'Preview unavailable. Check the message below.',
     permission:'File access is needed. Click Allow access / retry preview and approve the request in Orca.',
     unavailable:'No preview is available for this slice. Slice the model again.',disabled:'Select Arc Overhang in the process slicing pipeline, enable it, then slice your model.'};
-  const noBridges=state==='ready' && lastReport?.bridge_features===0;
-  text('preview-empty-title',state==='ready'?(noBridges?'No bridge fill in this slice':'No eligible overhangs'):state==='calculating'?'Building your preview':state==='slicing'?'Slicing your model':state==='stale'?'Ready to slice again':'Slice preview');
+  const complete=state==='ready'||state==='cached';
+  const noBridges=complete && lastReport?.bridge_features===0;
+  text('preview-empty-title',complete?(noBridges?'No bridge fill in this slice':'No eligible overhangs'):state==='calculating'?'Building your preview':state==='slicing'?'Slicing your model':state==='stale'?'Ready to slice again':'Slice preview');
   text('preview-empty-message',messages[state] || (noBridges
     ? 'Arc/Wave uses Bridge or Internal Bridge lines from Orca. This slice has none. Check the Line Type preview in Orca.'
-    : 'The current slice contains no eligible Arc/Wave regions. Check the region details below.'));
+    : (lastReport?.region_results?.find(item=>item.reason)?.reason || 'Check the layer and height limits in Fine tuning.')));
   if(messages[state]) {
     text('preview-caption',messages[state]);
     text('last-report',lastReport?.error?'Preview: '+lastReport.error:messages[state]);
-  } else if(state==='ready' && !(lastReport?.preview?.layers||[]).length) {
+  } else if(complete && !(lastReport?.preview?.layers||[]).length) {
     text('preview-caption',noBridges?'No bridge fill in this slice.':'No eligible Arc/Wave regions in this slice.');
   }
 }
+if($('preview-rebuild'))$('preview-rebuild').onclick=async()=>{
+  if(rebuilding || savingUI || draft || !settingsBridge.rebuildPreview)return;
+  const epoch=++settingsEpoch;
+  rebuilding=true;
+  $('preview-rebuild').disabled=true;
+  text('preview-warning-message','Recalculating the last slice…');
+  try {
+    const response=await settingsBridge.rebuildPreview();
+    if(epoch!==settingsEpoch)return;
+    previewRevision=response.revision;
+    renderReport(response.last_report);
+    renderSliceState(response.state);
+  } catch(error) { text('preview-warning-message',error.message); }
+  finally { rebuilding=false; $('preview-rebuild').disabled=false; }
+};
 if($('preview-allow'))$('preview-allow').onclick=async()=>{
   if(!settingsBridge.retryPreview)return;
   $('preview-allow').disabled=true;
@@ -419,12 +443,13 @@ if($('preview-allow'))$('preview-allow').onclick=async()=>{
   finally{$('preview-allow').disabled=!settingsBridge.retryPreview;}
 };
 async function pollSlicePreview() {
-  if(previewPollBusy || savingUI || document.hidden || !settingsBridge.getPreview) return;
+  if(rebuilding || previewPollBusy || savingUI || document.hidden || !settingsBridge.getPreview) return;
   const epoch=settingsEpoch;
   previewPollBusy=true;
   try {
     const response=await settingsBridge.getPreview();
     if(epoch!==settingsEpoch)return;
+    canRebuild=!!response.can_rebuild;
     syncHostSettings(response);
     if(response.changed) {
       previewRevision=response.revision;

@@ -463,9 +463,13 @@ def process_removable(text, cfg, resolved, cancelled):
                 bridge_features=0,hilbert_features=0,retimed_features=0,print_order=cfg['print_order'],
                 skip_reasons={},removable_floors=0,region_results=[])
     edits=[];records=[]; occupied={}
+    excluded = layer_ranges(cfg["excluded_layers"])
     for f in features:
         if f.role not in ('bridge','bridge infill','internal bridge'): continue
         report['bridge_features']+=1
+        if any(lo <= f.layer + 1 <= hi for lo, hi in excluded):
+            record_kept_region(report, f.layer, "Layer excluded in Fine tuning")
+            continue
         try:
             if cancelled(): raise Cancelled('Cancelled.')
             moves=[m for m in f.moves if segment(m) is not None]

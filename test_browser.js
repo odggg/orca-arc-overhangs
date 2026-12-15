@@ -20,6 +20,11 @@ const {chromium}=require('playwright');
    let receive;
    window.orca={onMessage:cb=>{receive=cb;},getContext:()=>({readOnly:window.__readonly}),
     postMessage:request=>queueMicrotask(()=>{
+     if(request.action==='rebuild_preview'){
+       window.__report={...report,preview:{...report.preview,settings:window.__config}};
+       window.__state='cached';
+       window.__revision++;
+     }
      if(request.action==='retry_preview') {
        window.__retryCount=(window.__retryCount||0)+1;
        window.__state=window.__denyPermission?'permission':'ready';
@@ -37,7 +42,7 @@ const {chromium}=require('playwright');
      const catalog=window.__catalogOnly&&window.__report?.preview?{...window.__report,preview:{...window.__report.preview,
        contexts:undefined,layers:window.__report.preview.layers.map(({paths,outlines,motions,...index})=>index)}}:window.__report;
      receive({request_id:request.request_id,ok:true,config:window.__config,last_report:catalog,
-       revision:window.__revision,state:window.__state,config_context:window.__context,can_sync:window.__canSync,changed:request.config?.revision!==window.__revision});
+       revision:window.__revision,state:window.__state,config_context:window.__context,can_rebuild:window.__canRebuild,can_sync:window.__canSync,changed:request.config?.revision!==window.__revision});
     })};
   },{defaults,report});
   await page.goto(pathToFileURL(path.resolve('tab-preview.html')).href);
@@ -372,6 +377,32 @@ const {chromium}=require('playwright');
     const contained=await page.locator('#'+id).evaluate(el=>{const a=el.getBoundingClientRect(),b=el.closest('.plot').getBoundingClientRect();return a.left>=b.left&&a.right<=b.right&&a.top>=b.top&&a.bottom<=b.bottom;});
     assert(contained,id+' stays inside the viewport');
   }
+  await page.setViewportSize({width:1400,height:1100});
+  await page.locator('#profiles > summary').click();
+  await page.locator('#arc_speed_mm_s').fill('4.5');
+  await page.locator('#profile-name').fill('PLA demo');
+  await page.locator('#profile-save').click();
+  await page.locator('#profile-reset').click();
+  assert.equal(await page.locator('#arc_speed_mm_s').inputValue(),String(defaults.arc_speed_mm_s));
+  await page.locator('#profile-load').click();
+  assert.equal(await page.locator('#arc_speed_mm_s').inputValue(),'4.5');
+  await page.locator('#refresh').click();
+  await page.getByText('Settings loaded.',{exact:true}).waitFor();
+  await page.evaluate(()=>{
+    window.__canSync=true;
+    window.__canRebuild=true;
+    window.__report={bridge_features:1,region_results:[{layer:2,status:'kept',reason:'Too small',retry_key:'a'.repeat(24)}]};
+    window.__revision++;
+  });
+  await page.locator('#refresh').click();
+  await page.locator('#region-diagnostics > summary').click();
+  await page.getByText('Retry this bridge',{exact:true}).click();
+  await page.locator('#preview-rebuild').waitFor();
+  assert.equal(await page.evaluate(()=>window.__config.region_exceptions),'a'.repeat(24));
+  await page.locator('#preview-rebuild').click();
+  await page.waitForFunction(()=>document.querySelector('#preview-warning-message').textContent.includes('recalculated'));
+  assert((await page.locator('#export-paths polyline').count())>0);
+  await page.evaluate(()=>{window.__canSync=undefined;window.__canRebuild=false;});
   // Host data is text, never HTML.
   await page.evaluate(()=>{window.__state='permission';window.__report={error:'File read permission denied'};window.__denyPermission=true;window.__revision++;});
   await page.locator('#refresh').click();await page.getByText('Settings loaded.',{exact:true}).waitFor();

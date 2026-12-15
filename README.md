@@ -1,6 +1,6 @@
 # Arc Overhang for OrcaSlicer 2.5
 
-Native Arc Overhang plugin for OrcaSlicer 2.5, based on the integration by Kelsch, Nicolai Wachenschwan and Steven McCulloch. Current package version: 1.0.1 with the fixes recorded in [CHANGELOG.md](CHANGELOG.md).
+Native Arc Overhang plugin for OrcaSlicer 2.5, based on the integration by Kelsch, Nicolai Wachenschwan and Steven McCulloch. Current package version: 1.0.2 with the fixes recorded in [CHANGELOG.md](CHANGELOG.md).
 
 Overview has independent part and auxiliary fan percentages. Both default to 100%
 on Arc layers and the next two layers. Fine tuning includes a numbered auxiliary
@@ -14,9 +14,22 @@ exposed outer-wall bead, including contours around holes. The nozzle width, not
 just the path spacing, is reserved at those boundaries. Re-slice after updating;
 previously exported G-code is not changed by installing the plugin.
 
+## Choosing bridges
+
+In **Fine tuning → Detection and limits → Skip layers**, enter layer numbers such as
+`3, 10-12` to keep the original bridges there. In **Region results by layer**,
+**Retry this bridge** relaxes the minimum area and length for that bridge only.
+The plugin still checks support, clearance and coverage. Sloped overhang walls
+without bridge fill are outside its scope.
+
+**Settings profiles** saves named presets locally in the webview. A matching
+printer, material and nozzle preselect a profile for review. After applying edits,
+**Recalculate preview** can reuse the last text slice (up to 64 MiB) until you
+change the model, plate or preset. Click **Slice plate** in Orca before printing.
+
 ## Install and use
 
-Use [orca_arc_overhang-1.0.1-py3-none-any.whl](https://github.com/odggg/orca-arc-overhangs/releases/download/v1.0.1/orca_arc_overhang-1.0.1-py3-none-any.whl). The single-file plugin is [dist/arc_overhang.py](dist/arc_overhang.py). German setup and control descriptions are in [README_DE.md](README_DE.md). Check [VALIDATION.md](VALIDATION.md) for tested behavior and remaining limitations.
+Use [orca_arc_overhang-1.0.2-py3-none-any.whl](https://github.com/odggg/orca-arc-overhangs/releases/download/v1.0.2/orca_arc_overhang-1.0.2-py3-none-any.whl). The single-file plugin is [dist/arc_overhang.py](dist/arc_overhang.py). German setup and control descriptions are in [README_DE.md](README_DE.md). Check [VALIDATION.md](VALIDATION.md) for tested behavior and remaining limitations.
 
 The preview calculates support automatically when Orca finishes slicing. Open the Arc Overhang tab to inspect the result; no manual file export is required for this view. Final G-code processing still runs through the configured pipeline. Native Orca GUI validation and physical print testing remain outstanding; see VALIDATION.md.
 

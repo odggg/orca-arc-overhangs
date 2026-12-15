@@ -228,6 +228,22 @@ class SlicePreviewTests(unittest.TestCase):
         self.page.on_message({'action':'region','request_id':3,'config':{'id':region['id'],'revision':catalog['revision']}})
         self.assertFalse(self.page.message['ok'])
 
+    def test_rebuild_uses_only_last_slice_and_clears_on_model_changes(self):
+        self.fire('GCodeExportFinished')
+        self.page.on_message({'action':'save','request_id':1,'config':{'excluded_layers':'2'}})
+        self.assertTrue(self.page.message['can_rebuild'])
+        with patch.object(Path,'read_bytes',side_effect=AssertionError('unexpected disk read')):
+            self.page.on_message({'action':'rebuild_preview','request_id':2,
+                                  'config':{'revision':self.page.message['revision']}})
+        self.assertEqual(self.page.message['state'],'cached')
+        self.assertEqual(self.page.message['last_report']['replaced_features'],0)
+        self.assertEqual(self.file.read_bytes(), self.original)
+        self.fire('ObjectChanged')
+        self.page.on_message({'action':'rebuild_preview','request_id':3,
+                              'config':{'revision':self.state['_preview_revision']}})
+        self.assertFalse(self.page.message['ok'])
+        self.assertIsNone(self.cap._cached_slice)
+
     def test_save_invalidates_preview(self):
         self.state['publish_preview']({'generated_arcs':1})
         self.page.on_message({'action':'save','request_id':1,'config':{'arc_speed_mm_s':3}})

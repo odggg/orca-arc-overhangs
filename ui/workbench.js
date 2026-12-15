@@ -35,13 +35,49 @@ function renderRegionStats(){
   text('preview-motion-note',($('preview-scope')?.value==='layer'&&layerContext()?'Full selected layer':'Selected overhang')+' · movement time estimate, without acceleration or heater waits.');
 }
 function renderSuggestions(){
-  const table=$('region-results');if(table){table.replaceChildren();for(const result of lastReport?.region_results||[]){const row=document.createElement('tr');for(const value of [result.layer,result.status,result.reason||`${result.area_mm2} mm² · ${result.coverage_percent}% coverage`]){const cell=document.createElement('td');cell.textContent=value;row.appendChild(cell);}table.appendChild(row);}}
-  if($('region-diagnostics'))$('region-diagnostics').hidden=!(lastReport?.region_results?.length);
+  const table=$('region-results');
+  if(table){
+    table.replaceChildren();
+    for(const result of lastReport?.region_results||[]){
+      const row=document.createElement('tr');
+      const detail=result.reason || (result.area_mm2+' mm² · '+result.coverage_percent+'% coverage');
+      for(const value of [result.layer,result.status,detail]){
+        const cell=document.createElement('td');
+        cell.textContent=value;
+        row.appendChild(cell);
+      }
+      if(result.retry_key){
+        const button=document.createElement('button');
+        button.type='button';
+        button.className='text-button';
+        button.disabled=readonly();
+        const key=result.retry_key;
+        const chosen=new Set($('region_exceptions').value.split(' ').filter(Boolean));
+        button.textContent=chosen.has(key)?'Restore limits':'Retry this bridge';
+        button.onclick=()=>{
+          if(readonly())return;
+          const keys=new Set($('region_exceptions').value.split(' ').filter(Boolean));
+          if(keys.has(key))keys.delete(key);
+          else keys.add(key);
+          $('region_exceptions').value=[...keys].join(' ');
+          remember();
+          renderSuggestions();
+        };
+        row.lastElementChild.append(' ',button);
+      }
+      table.appendChild(row);
+    }
+    const clear=$('clear-exceptions');
+    clear.hidden=!$('region_exceptions').value || readonly();
+    clear.onclick=()=>{ $('region_exceptions').value=''; remember(); renderSuggestions(); };
+    $('region-diagnostics').hidden=!lastReport?.region_results?.length && clear.hidden;
+  }
   const select=$('suggestion-tool');if(!select)return;
   const previous=select.value;select.replaceChildren();
   for(const item of lastReport?.preview?.suggestions||[]){const option=document.createElement('option');option.value=String(item.tool);option.textContent=`T${item.tool} · ${item.material}`;select.appendChild(option);}
   if([...select.options].some(option=>option.value===previous))select.value=previous;
   showSuggestion();
+  refreshProfiles();
 }
 function selectedSuggestion(){
   const item=(lastReport?.preview?.suggestions||[]).find(item=>String(item.tool)===$('suggestion-tool')?.value);
@@ -110,7 +146,7 @@ if($('preview-filters'))for(const [role,name] of Object.entries(pathNames)){
 for(const id of ['preview-view','preview-context-toggle','preview-previous-toggle'])if($(id))$(id).onchange=()=>renderSnapshot();
 if($('preview-scope'))$('preview-scope').onchange=()=>{stopPlayback();playbackTime=displayRegion()?.duration||0;renderSnapshot();};
 if($('preview-home'))$('preview-home').onclick=()=>{cameraYaw=-.55;cameraPitch=.65;renderSnapshot();};
-if($('suggestion-tool'))$('suggestion-tool').onchange=showSuggestion;
+if($('suggestion-tool'))$('suggestion-tool').onchange=()=>{showSuggestion();refreshProfiles();};
 if($('suggestion-material'))$('suggestion-material').onchange=showSuggestion;
 if($('apply-suggestion'))$('apply-suggestion').onclick=()=>{
   if(readonly())return;
@@ -135,4 +171,81 @@ if($('export-drawing')){
   svg.addEventListener('pointerdown',event=>{if(!activeRegion)return;drag={x:event.clientX,y:event.clientY};svg.setPointerCapture(event.pointerId);});
   svg.addEventListener('pointermove',event=>{if(!drag)return;const dx=event.clientX-drag.x,dy=event.clientY-drag.y;drag={x:event.clientX,y:event.clientY};if($('preview-view').value==='3d'&&!event.shiftKey){cameraYaw+=dx*.008;cameraPitch=Math.max(.15,Math.min(1.5,cameraPitch+dy*.008));renderSnapshot();}else{const b=svg.getAttribute('viewBox').split(' ').map(Number),matrix=svg.getScreenCTM();if(!matrix)return;const inverse=matrix.inverse();svg.setAttribute('viewBox',`${b[0]-dx*inverse.a-dy*inverse.c} ${b[1]-dx*inverse.b-dy*inverse.d} ${b[2]} ${b[3]}`);}});
   svg.addEventListener('pointerup',()=>drag=null);svg.addEventListener('pointercancel',()=>drag=null);
+}
+
+
+// Keep personal presets in the local webview. A material match selects a
+// suggestion only. Loading it is an explicit action through the normal editor.
+function profileMatch(){
+  const items=lastReport?.preview?.suggestions || [];
+  const item=items.find(entry=>String(entry.tool)===$('suggestion-tool')?.value) || items[0];
+  return item ? JSON.stringify([savedContext?.printer || '',item.material,item.nozzle]) : '';
+}
+function readProfiles(){
+  const profiles=JSON.parse(localStorage.getItem('arc-overhang:profiles:v1') || '[]');
+  if(!Array.isArray(profiles))throw new Error('Invalid profile list');
+  return profiles;
+}
+function refreshProfiles(){
+  const select=$('profile-list');
+  if(!select)return;
+  try {
+    const profiles=readProfiles();
+    const previous=select.value;
+    select.replaceChildren();
+    const match=profileMatch();
+    profiles.forEach(profile=>{
+      const label=profile.name+(match && profile.match===match?' · matches slice':'');
+      select.add(new Option(label,profile.name));
+    });
+    if(!profiles.length)select.add(new Option('No saved profiles',''));
+    const suggested=match && profiles.find(profile=>profile.match===match);
+    if(suggested)select.value=suggested.name;
+    else if(profiles.some(profile=>profile.name===previous))select.value=previous;
+    $('profile-load').disabled=readonly() || !profiles.length;
+  } catch {
+    text('profile-info','Local storage is unavailable. Use an Orca process preset to keep your settings.');
+    $('profile-load').disabled=true;
+    $('profile-save').disabled=true;
+  }
+  $('profile-reset').disabled=readonly();
+}
+function applyProfile(values){
+  if(readonly() || !ready || configConflict)return;
+  for(const key of fields){
+    if(key==='enabled'||!Object.hasOwn(values,key))continue;
+    const field=$(key);
+    if(typeof defaults[key]==='boolean')field.checked=values[key];
+    else field.value=values[key];
+  }
+  remember();
+  renderSuggestions();
+}
+if($('profiles')){
+  $('profile-save').onclick=()=>{
+    const name=$('profile-name').value.trim();
+    if(!name)return text('profile-info','Enter a name for this profile.');
+    const values=collect();
+    if(fields.some(key=>typeof values[key]==='number' && (!Number.isFinite(values[key]) || $(key).value==='' || $(key).validity.rangeUnderflow || $(key).validity.rangeOverflow || ($(key).step==='1' && $(key).validity.stepMismatch))))
+      return text('profile-info','Correct invalid settings before saving a profile.');
+    delete values.enabled;
+    delete values.region_exceptions;
+    delete values.excluded_layers;
+    try {
+      const profiles=readProfiles();
+      if(profiles.some(p=>p.name===name))return text('profile-info','Choose a different name. This profile already exists.');
+      profiles.push({name,values,match:profileMatch()});
+      localStorage.setItem('arc-overhang:profiles:v1',JSON.stringify(profiles));
+      refreshProfiles();
+      $('profile-list').value=name;
+      $('profile-name').value='';
+      text('profile-info','Profile saved on this device.');
+    } catch { text('profile-info','Could not save this profile on this device.'); }
+  };
+  $('profile-load').onclick=()=>{
+    const profile=readProfiles().find(p=>p.name===$('profile-list').value);
+    if(profile)applyProfile(profile.values);
+  };
+  $('profile-reset').onclick=()=>applyProfile(defaults);
+  refreshProfiles();
 }
